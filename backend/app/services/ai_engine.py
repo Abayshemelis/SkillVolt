@@ -242,6 +242,57 @@ class OpenAICompatibleProvider(AIProvider):
         raise RuntimeError("No AI models succeeded.")
 
 
+class AddisAIProvider(AIProvider):
+    """Calls Addis AI (api.addisassistant.com) for Ethiopian local-language explanations."""
+
+    def __init__(self, api_key: str, base_url: str, timeout: float = 15.0) -> None:
+        self.api_key = api_key
+        self.base_url = base_url.rstrip("/")
+        self.timeout = timeout
+
+    async def generate(self, req: TeachingRequest) -> TeachingResponse:
+        history_payload = [
+            {
+                "role": "assistant" if item.get("sender") == "assistant" else "user",
+                "content": item.get("content", "").strip(),
+            }
+            for item in req.history[-8:]
+            if item.get("content", "").strip()
+        ]
+        payload: Dict[str, Any] = {
+            "prompt": req.message,
+            "target_language": req.explanation_language or "am",
+            "system": _build_system_prompt(req),
+            "generation_config": {
+                "temperature": 0.4,
+                "maxOutputTokens": 1400,
+            },
+        }
+        if history_payload:
+            payload["conversation_history"] = history_payload
+
+        headers = {
+            "x-api-key": self.api_key,
+            "Content-Type": "application/json",
+        }
+        async with httpx.AsyncClient(timeout=self.timeout) as client:
+            response = await client.post(
+                f"{self.base_url}/chat_generate",
+                headers=headers,
+                json=payload,
+            )
+            response.raise_for_status()
+            data = response.json()
+            raw_text = (
+                data.get("response_text")
+                or (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
+                or ""
+            )
+            if not raw_text:
+                raise ValueError("Addis AI returned an empty response.")
+            return _parse_llm_json(raw_text, req, provider_mode="addis_ai")
+
+
 class LocalEducationalProvider(AIProvider):
     """Deterministic bilingual (EN/AM) educational engine used when no external API key is configured."""
 
@@ -553,33 +604,47 @@ class AITeachingEngine:
         self.fallback = fallback_provider or LocalEducationalProvider()
         self.primary = primary_provider
 
-    def _resolve_primary(self) -> Optional[AIProvider]:
+    def _resolve_primary(self, language_code: str = "en") -> Optional[AIProvider]:
         if self.primary is not None:
             return self.primary
         settings = get_settings()
-        llm = settings.resolve_llm()
-        if llm["api_key"]:
-            fallback_models = (
-                ["gemini-3.5-flash", "gemini-3.5-flash-lite"]
-                if llm["provider"] == "gemini"
-                else []
-            )
-            return OpenAICompatibleProvider(
+        llm = settings.resolve_llm(language_code)
+        if not llm["api_key"]:
+            return None
+        if llm["provider"] == "addis":
+            return AddisAIProvider(
                 api_key=llm["api_key"],
                 base_url=llm["base_url"],
-                model=llm["model"],
                 timeout=settings.llm_timeout_seconds,
-                fallback_models=fallback_models,
             )
-        return None
+        fallback_models = (
+            ["gemini-3.5-flash", "gemini-3.5-flash-lite"]
+            if llm["provider"] == "gemini"
+            else []
+        )
+        return OpenAICompatibleProvider(
+            api_key=llm["api_key"],
+            base_url=llm["base_url"],
+            model=llm["model"],
+            timeout=settings.llm_timeout_seconds,
+            fallback_models=fallback_models,
+        )
 
     async def teach(self, req: TeachingRequest) -> TeachingResponse:
-        primary = self._resolve_primary()
+        primary = self._resolve_primary(req.explanation_language)
         if primary is None:
             return await self.fallback.generate(req)
         try:
             return await primary.generate(req)
         except Exception as exc:
+            # If Addis AI fails for a local language and Gemini/OpenRouter is also configured, try it next
+            if isinstance(primary, AddisAIProvider):
+                secondary = self._resolve_primary("en")
+                if secondary is not None and not isinstance(secondary, AddisAIProvider):
+                    try:
+                        return await secondary.generate(req)
+                    except Exception:
+                        pass
             # Graceful degradation with transparent error notice (NFR-16, TC-12)
             fallback_resp = await self.fallback.generate(req)
             detail = type(exc).__name__

@@ -172,6 +172,41 @@ def test_fr15_off_topic_scope_enforcement(client: TestClient):
     assert len(data["suggested_follow_up"]) >= 1
 
 
+def test_addis_ai_routing_for_local_language(monkeypatch):
+    from app.core.config import Settings
+
+    s = Settings(
+        addis_api_key="sk_test_addis",
+        gemini_api_key="AIza_test_gemini",
+        llm_provider="auto",
+    )
+    assert s.resolve_llm("am")["provider"] == "addis"
+    assert s.resolve_llm("om")["provider"] == "addis"
+    assert s.resolve_llm("en")["provider"] == "gemini"
+
+    from app.services.ai_engine import AddisAIProvider
+    import httpx
+
+    async def fake_post(self, url, headers=None, json=None):
+        assert url.endswith("/chat_generate")
+        assert headers["x-api-key"] == "sk_test_addis"
+        assert json["target_language"] == "am"
+        return httpx.Response(
+            200,
+            json={
+                "response_text": '{"answer": "IP address የመሳሪያ መለያ ቁጥር ነው።", "analogy": "ልክ እንደ ቤት ቁጥር።", "examples": ["192.168.1.1"], "steps": [], "warnings": [], "suggested_follow_up": ["DNS ምንድን ነው?"]}'
+            },
+            request=httpx.Request("POST", url),
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    import asyncio
+    provider = AddisAIProvider(api_key="sk_test_addis", base_url="https://api.addisassistant.com/api/v1")
+    result = asyncio.run(provider.generate(TeachingRequest(message="IP address ምንድን ነው?", explanation_language="am")))
+    assert result.provider_mode == "addis_ai"
+    assert "IP address" in result.answer
+
+
 def test_auth_preferences_conversations_and_learning(client: TestClient):
     reg = client.post(
         "/api/v1/auth/register",

@@ -19,9 +19,13 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
 
     # AI Provider settings (kept strictly on backend - NFR-06)
-    # llm_provider: auto | gemini | openrouter | openai
-    # auto prefers GEMINI_API_KEY, then OpenRouter/OpenAI-compatible keys
+    # llm_provider: auto | gemini | openrouter | openai | addis
+    # auto prefers Addis AI for local Ethiopian languages when ADDIS_API_KEY is set,
+    # and GEMINI_API_KEY / OpenRouter / OpenAI for English or fallback.
     llm_provider: str = "auto"
+    addis_api_key: str = ""
+    addis_base_url: str = "https://api.addisassistant.com/api/v1"
+    addis_languages: str = "am,om,ti,so,sid"
     llm_api_key: str = ""
     openrouter_api_key: str = ""
     openai_api_key: str = ""
@@ -77,12 +81,30 @@ class Settings(BaseSettings):
         """Parse comma-separated CORS origins."""
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
 
-    def resolve_llm(self) -> dict:
-        """Resolve which OpenAI-compatible endpoint to use for text + vision."""
+    @property
+    def addis_language_list(self) -> List[str]:
+        return [code.strip().lower() for code in self.addis_languages.split(",") if code.strip()]
+
+    def resolve_llm(self, language_code: str = "en") -> dict:
+        """Resolve which AI endpoint to use for text + vision."""
         provider = (self.llm_provider or "auto").strip().lower()
+        addis_key = (self.addis_api_key or "").strip()
         gemini_key = (self.gemini_api_key or "").strip()
         openrouter_key = (self.llm_api_key or self.openrouter_api_key or "").strip()
         openai_key = (self.openai_api_key or "").strip()
+
+        lang_norm = (language_code or "en").strip().lower()
+        if addis_key and (
+            provider == "addis"
+            or (provider == "auto" and lang_norm in self.addis_language_list)
+        ):
+            return {
+                "provider": "addis",
+                "api_key": addis_key,
+                "base_url": self.addis_base_url.rstrip("/"),
+                "model": "Addis-AI",
+                "vision_model": self.gemini_model,
+            }
 
         use_gemini = provider == "gemini" or (provider == "auto" and bool(gemini_key))
         if use_gemini and gemini_key:
