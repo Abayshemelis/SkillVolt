@@ -1,5 +1,6 @@
 """Modular AI Teaching Engine (SRS Sections 6.3, 6.4, 6.5, 11.1-11.4)."""
 
+import asyncio
 import json
 import re
 from abc import ABC, abstractmethod
@@ -196,15 +197,19 @@ class OpenAICompatibleProvider(AIProvider):
             "Content-Type": "application/json",
         }
         async with httpx.AsyncClient(timeout=self.timeout) as client:
-            response = await client.post(
-                f"{self.base_url}/chat/completions",
-                headers=headers,
-                json=payload,
-            )
-            response.raise_for_status()
-            data = response.json()
-            raw_content = data["choices"][0]["message"]["content"]
-            return _parse_llm_json(raw_content, req, provider_mode="external_llm")
+            for attempt in range(2):
+                response = await client.post(
+                    f"{self.base_url}/chat/completions",
+                    headers=headers,
+                    json=payload,
+                )
+                if response.status_code in {429, 502, 503} and attempt == 0:
+                    await asyncio.sleep(1.5)
+                    continue
+                response.raise_for_status()
+                data = response.json()
+                raw_content = data["choices"][0]["message"]["content"]
+                return _parse_llm_json(raw_content, req, provider_mode="external_llm")
 
 
 class LocalEducationalProvider(AIProvider):
