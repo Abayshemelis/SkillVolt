@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     vision_model: str = "google/gemini-3.5-flash-lite"
     gemini_model: str = "gemini-3.8-flash"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
-    llm_timeout_seconds: float = 45.0
+    llm_timeout_seconds: float = 12.0
 
     # Database (PostgreSQL in production, SQLite default for local MVP)
     database_url: str = "sqlite:///./skillvolt.db"

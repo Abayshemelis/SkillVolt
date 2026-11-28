@@ -204,7 +204,7 @@ class OpenAICompatibleProvider(AIProvider):
             "Content-Type": "application/json",
         }
         models_to_try = [self.model] + [m for m in self.fallback_models if m != self.model]
-        last_response: Optional[httpx.Response] = None
+        last_error: Optional[Exception] = None
 
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             for model_name in models_to_try:
@@ -214,31 +214,31 @@ class OpenAICompatibleProvider(AIProvider):
                     "temperature": 0.4,
                     "max_tokens": 1400,
                 }
-                for attempt in range(2):
-                    try:
-                        response = await client.post(
-                            f"{self.base_url}/chat/completions",
-                            headers=headers,
-                            json=payload,
-                        )
-                    except httpx.TimeoutException:
-                        if attempt == 0:
-                            await asyncio.sleep(1.0)
-                            continue
-                        raise
-                    last_response = response
-                    if response.status_code in {429, 502, 503} and attempt == 0:
-                        await asyncio.sleep(1.0)
-                        continue
-                    if response.status_code in {404, 429, 502, 503} and model_name != models_to_try[-1]:
-                        break
-                    response.raise_for_status()
-                    data = response.json()
-                    raw_content = data["choices"][0]["message"]["content"]
-                    return _parse_llm_json(raw_content, req, provider_mode="external_llm")
+                try:
+                    response = await client.post(
+                        f"{self.base_url}/chat/completions",
+                        headers=headers,
+                        json=payload,
+                    )
+                except httpx.TimeoutException as exc:
+                    last_error = exc
+                    continue
 
-        if last_response is not None:
-            last_response.raise_for_status()
+                if response.status_code in {404, 429, 502, 503}:
+                    last_error = httpx.HTTPStatusError(
+                        f"Model {model_name} returned {response.status_code}",
+                        request=response.request,
+                        response=response,
+                    )
+                    continue
+
+                response.raise_for_status()
+                data = response.json()
+                raw_content = data["choices"][0]["message"]["content"]
+                return _parse_llm_json(raw_content, req, provider_mode="external_llm")
+
+        if last_error is not None:
+            raise last_error
         raise RuntimeError("No AI models succeeded.")
 
 
