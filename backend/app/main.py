@@ -1,8 +1,11 @@
 """FastAPI application entry point for SkillVolt."""
 
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from pathlib import Path
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.v1 import admin, assistant, auth, conversations, dashboard, languages, learning, users
 from app.core.config import get_settings
@@ -29,10 +32,16 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    cors_origins = settings.cors_origin_list
+    allow_credentials = True
+    # Browsers reject Allow-Credentials with wildcard origins
+    if cors_origins == ["*"]:
+        allow_credentials = False
+
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.cors_origin_list,
-        allow_credentials=True,
+        allow_origins=cors_origins,
+        allow_credentials=allow_credentials,
         allow_methods=["*"],
         allow_headers=["*"],
     )
@@ -49,13 +58,32 @@ def create_app() -> FastAPI:
 
     @app.get("/health")
     def health_check():
+        llm = settings.resolve_llm()
         return {
             "status": "ok",
             "service": settings.app_name,
             "version": settings.app_version,
             "environment": settings.environment,
-            "ai_provider_configured": bool(settings.effective_api_key),
+            "ai_provider": llm["provider"],
+            "ai_model": llm["model"] if llm["api_key"] else None,
+            "ai_provider_configured": bool(llm["api_key"]),
         }
+
+    # Serve built React frontend in single-service deployments (e.g. Render)
+    frontend_dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    if (frontend_dist / "index.html").is_file():
+        assets_dir = frontend_dist / "assets"
+        if assets_dir.is_dir():
+            app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+
+        @app.get("/{full_path:path}", include_in_schema=False)
+        def serve_spa(full_path: str):
+            if full_path.startswith("api/") or full_path == "api":
+                raise HTTPException(status_code=404, detail="Not Found")
+            candidate = frontend_dist / full_path
+            if full_path and candidate.is_file():
+                return FileResponse(candidate)
+            return FileResponse(frontend_dist / "index.html")
 
     return app
 

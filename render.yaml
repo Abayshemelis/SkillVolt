@@ -1,0 +1,39 @@
+# SkillVolt on Render + Neon (single web service: API + React)
+# Docs: DEPLOY.md
+#
+# After connecting the GitHub repo as a Blueprint:
+# 1. Set DATABASE_URL to your Neon connection string
+# 2. Set GEMINI_API_KEY (optional but recommended)
+# 3. Deploy
+
+services:
+  - type: web
+    name: skillvolt
+    runtime: python
+    plan: free
+    buildCommand: pip install -r backend/requirements.txt && cd frontend && npm install && npm run build
+    startCommand: uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: NODE_VERSION
+        value: "22.12.0"
+      - key: ENVIRONMENT
+        value: production
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.0-flash
+      - key: ASR_ENABLED
+        value: "false"
+      - key: CORS_ORIGINS
+        value: "*"
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "60"

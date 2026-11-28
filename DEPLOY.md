@@ -4,93 +4,102 @@
 
 ```bash
 cp .env.example .env
-# optional: set LLM_API_KEY and ADMIN_EMAIL / ADMIN_PASSWORD
+# set GEMINI_API_KEY=... for live AI answers
 
 python3 -m venv .venv
 .venv/bin/pip install -r backend/requirements.txt
-.venv/bin/uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 --reload
+.venv/bin/uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8001 --reload
 
 cd frontend && npm install && npm run dev
 ```
 
 Open `http://localhost:5173`.
 
-## Production with Vercel + Neon (Serverless PostgreSQL)
+---
 
-1. **Create a Neon database** at [neon.tech](https://neon.tech) and copy its connection string (e.g. `postgresql://user:password@ep-xxx.aws.neon.tech/neondb?sslmode=require`).
-   - [database.py](file:///home/amazi1075/Work/SkillVolt/backend/app/db/database.py) automatically converts `postgres://` / `postgresql://` to `postgresql+psycopg://` and enables `pool_pre_ping` + `pool_recycle=300`.
-2. **Import the repository in Vercel** (the repo includes [vercel.json](file:///home/amazi1075/Work/SkillVolt/vercel.json), [api/index.py](file:///home/amazi1075/Work/SkillVolt/api/index.py), and root [requirements.txt](file:///home/amazi1075/Work/SkillVolt/requirements.txt)).
-3. **Add Environment Variables in Vercel Project Settings**:
-   - `DATABASE_URL`: your Neon connection string
-   - `SECRET_KEY`: a long random secret (`openssl rand -hex 32`)
-   - `ENVIRONMENT`: `production`
-   - `LLM_API_KEY`: your OpenRouter/OpenAI key (optional; falls back to offline educational mode if unset)
-   - `CORS_ORIGINS`: `https://your-project.vercel.app`
-   - `ADMIN_EMAIL` / `ADMIN_PASSWORD`: optional initial admin account
-4. **Deploy** — Vercel builds `frontend/dist` and serves `/api/*` and `/health` via FastAPI.
+## Render + Neon (recommended production)
 
-## Production with Docker (PostgreSQL + HTTPS-ready reverse proxy)
+One Render **Web Service** serves the FastAPI API and the built React app. Neon provides PostgreSQL.
 
-1. Set secrets in a `.env` file next to `docker-compose.yml`:
+### 1. Neon database
 
-```bash
-SECRET_KEY=$(openssl rand -hex 32)
-LLM_API_KEY=your-provider-key
-ADMIN_EMAIL=admin@example.com
-ADMIN_PASSWORD=choose-a-strong-password
-CORS_ORIGINS=https://your-domain.example
+1. Create a project at [neon.tech](https://neon.tech).
+2. Open **Dashboard → Connection details**.
+3. Copy the connection string (looks like):
+
+```text
+postgresql://USER:PASSWORD@ep-xxxx.region.aws.neon.tech/neondb?sslmode=require
 ```
 
-2. Start the stack:
+SkillVolt auto-converts this to `postgresql+psycopg://...` and adds `sslmode=require` if missing.
+
+### 2. Push code to GitHub
+
+Repo: `https://github.com/Abayshemelis/SkillVolt`
 
 ```bash
-docker compose up --build -d
+git add -A
+git status
+git commit -m "Prepare Render + Neon deployment"
+git push origin main
 ```
 
-- Frontend: `http://localhost:8080`
-- Backend API: `http://localhost:8000`
-- Postgres: `localhost:5432`
+### 3. Create the Render service
 
-3. Put a TLS-terminating reverse proxy (Caddy, nginx, Traefik, or a cloud load balancer) in front of port `8080` so production traffic uses **HTTPS** (NFR-05).
+**Option A — Blueprint (uses `render.yaml`)**
 
-## Production checklist
+1. Go to [dashboard.render.com](https://dashboard.render.com)
+2. **New → Blueprint**
+3. Connect `Abayshemelis/SkillVolt`
+4. Apply the blueprint
 
-- [ ] `ENVIRONMENT=production`
-- [ ] Strong unique `SECRET_KEY` (not the development default)
-- [ ] `DATABASE_URL` points at PostgreSQL
-- [ ] `CORS_ORIGINS` limited to your real frontend origins
-- [ ] `LLM_API_KEY` configured (or accept local fallback mode for demos)
-- [ ] Admin account created via `ADMIN_EMAIL` / `ADMIN_PASSWORD`
-- [ ] HTTPS terminated at the edge proxy
+**Option B — Manual Web Service**
 
-## Admin access
+1. **New → Web Service** → select the repo
+2. Settings:
+   - **Runtime:** Python
+   - **Build Command:**  
+     `pip install -r backend/requirements.txt && cd frontend && npm install && npm run build`
+   - **Start Command:**  
+     `uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port $PORT`
+   - **Health Check Path:** `/health`
 
-After bootstrap, sign in with the admin email, then open **Admin Panel** from the landing page or learning sidebar.
+### 4. Environment variables on Render
 
-## Amharic Ethio-ASR
+| Key | Value |
+|-----|--------|
+| `ENVIRONMENT` | `production` |
+| `SECRET_KEY` | Generate (or `openssl rand -hex 32`) |
+| `DATABASE_URL` | Neon connection string |
+| `LLM_PROVIDER` | `gemini` |
+| `GEMINI_API_KEY` | Your Google AI Studio key |
+| `GEMINI_MODEL` | `gemini-2.0-flash` |
+| `ASR_ENABLED` | `false` (Render free has no Ethio-ASR stack) |
+| `CORS_ORIGINS` | `*` (same-origin SPA is fine) |
+| `PYTHON_VERSION` | `3.12.8` |
+| `NODE_VERSION` | `22.12.0` |
 
-CPU install (recommended if you have no NVIDIA GPU):
+Optional: `ADMIN_EMAIL` / `ADMIN_PASSWORD` to bootstrap an admin user.
 
-```bash
-.venv/bin/pip install -r backend/requirements-asr.txt \
-  --index-url https://download.pytorch.org/whl/cpu \
-  --extra-index-url https://pypi.org/simple
-```
+### 5. Deploy & verify
 
-Set in `.env`:
+After the first deploy succeeds, open:
 
-```bash
-ASR_ENABLED=true
-ASR_PROVIDER=ethio
-ASR_MODEL_ID=badrex/Ethio-ASR-amharic
-ASR_DEVICE=cpu   # or cuda
-ASR_LANGUAGES=am
-```
+- App: `https://skillvolt.onrender.com` (your real Render URL)
+- Health: `https://YOUR-SERVICE.onrender.com/health`
 
-The first Amharic voice request loads the model (large download). For low-RAM hosts use:
+You should see `"status":"ok"` and `"ai_provider":"gemini"` when the key is set.
 
-```bash
-ASR_MODEL_ID=b1n1yam/shook-tiny-amharic-600hr
-```
+> Free Render services sleep after idle time; the first request can take ~30–60s.
 
-Ensure `ffmpeg` is installed on the host.
+---
+
+## Notes
+
+- **Amharic voice (Ethio-ASR)** stays local-only; on Render, Amharic falls back to browser STT / text.
+- Do **not** commit `.env` — secrets go only in the Render dashboard.
+- Neon free tier is enough for demos; keep the connection string private.
+
+## Docker (optional local production stack)
+
+See `docker-compose.yml` for Postgres + nginx. Prefer Render + Neon for public demos.

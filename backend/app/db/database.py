@@ -13,11 +13,16 @@ class Base(DeclarativeBase):
 
 def _normalize_database_url(url: str) -> str:
     """Normalize Neon/Heroku-style postgres:// or postgresql:// URLs to use psycopg v3."""
-    if url.startswith("postgres://"):
-        return "postgresql+psycopg://" + url[len("postgres://") :]
-    if url.startswith("postgresql://"):
-        return "postgresql+psycopg://" + url[len("postgresql://") :]
-    return url
+    normalized = url.strip()
+    if normalized.startswith("postgres://"):
+        normalized = "postgresql+psycopg://" + normalized[len("postgres://") :]
+    elif normalized.startswith("postgresql://"):
+        normalized = "postgresql+psycopg://" + normalized[len("postgresql://") :]
+    # Neon requires TLS; add sslmode if the operator forgot it
+    if normalized.startswith("postgresql+psycopg://") and "sslmode=" not in normalized:
+        separator = "&" if "?" in normalized else "?"
+        normalized = f"{normalized}{separator}sslmode=require"
+    return normalized
 
 
 def _build_engine():

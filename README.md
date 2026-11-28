@@ -19,8 +19,16 @@ SkillVolt is a web-based AI learning assistant built with **React + Vite + Tailw
 ## Quick Start
 
 ### 1. Environment Variables
-Copy `.env.example` to `.env` and optionally set `LLM_API_KEY` (or `OPENROUTER_API_KEY` / `OPENAI_API_KEY`).
-If no key is set, SkillVolt runs in **Local Educational Fallback Mode** so core demos and tests work offline.
+Copy `.env.example` to `.env` and set a Gemini key for live AI answers:
+
+```bash
+GEMINI_API_KEY=your-google-ai-studio-key
+GEMINI_MODEL=gemini-2.0-flash
+```
+
+Get a key at [Google AI Studio](https://aistudio.google.com/apikey).  
+You can also use `LLM_API_KEY` (OpenRouter) or `OPENAI_API_KEY` instead.  
+If no key is set, SkillVolt runs in **Local Educational Fallback Mode**.
 
 ### 2. Backend (FastAPI)
 ```bash

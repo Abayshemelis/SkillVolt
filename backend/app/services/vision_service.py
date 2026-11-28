@@ -26,7 +26,8 @@ async def analyze_tech_image(
         else "Please explain what is shown in this technology screenshot or image."
     )
 
-    api_key = settings.effective_api_key
+    llm = settings.resolve_llm()
+    api_key = llm["api_key"]
     if api_key:
         b64_image = base64.b64encode(image_bytes).decode("ascii")
         data_url = f"data:{mime_type};base64,{b64_image}"
@@ -41,7 +42,7 @@ async def analyze_tech_image(
             "steps (list of strings), suggested_follow_up (list of strings)."
         )
         payload = {
-            "model": settings.vision_model,
+            "model": llm["vision_model"],
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {
@@ -61,14 +62,14 @@ async def analyze_tech_image(
         try:
             async with httpx.AsyncClient(timeout=settings.llm_timeout_seconds) as client:
                 resp = await client.post(
-                    f"{settings.llm_base_url.rstrip('/')}/chat/completions",
+                    f"{llm['base_url']}/chat/completions",
                     headers=headers,
                     json=payload,
                 )
                 resp.raise_for_status()
                 raw_text = resp.json()["choices"][0]["message"]["content"]
                 parsed = _parse_json_or_wrap(raw_text, lang.code, learning_level)
-                parsed["provider_mode"] = "external_vision_llm"
+                parsed["provider_mode"] = f"external_vision_{llm['provider']}"
                 return parsed
         except Exception as exc:
             # Graceful error handling (FR-37, NFR-16)

@@ -521,11 +521,12 @@ class AITeachingEngine:
         if self.primary is not None:
             return self.primary
         settings = get_settings()
-        if settings.effective_api_key:
+        llm = settings.resolve_llm()
+        if llm["api_key"]:
             return OpenAICompatibleProvider(
-                api_key=settings.effective_api_key,
-                base_url=settings.llm_base_url,
-                model=settings.llm_model,
+                api_key=llm["api_key"],
+                base_url=llm["base_url"],
+                model=llm["model"],
                 timeout=settings.llm_timeout_seconds,
             )
         return None

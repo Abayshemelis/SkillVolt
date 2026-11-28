@@ -19,12 +19,18 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
 
     # AI Provider settings (kept strictly on backend - NFR-06)
+    # llm_provider: auto | gemini | openrouter | openai
+    # auto prefers GEMINI_API_KEY, then OpenRouter/OpenAI-compatible keys
+    llm_provider: str = "auto"
     llm_api_key: str = ""
     openrouter_api_key: str = ""
     openai_api_key: str = ""
+    gemini_api_key: str = ""
     llm_base_url: str = "https://openrouter.ai/api/v1"
     llm_model: str = "google/gemini-2.0-flash-001"
     vision_model: str = "google/gemini-2.0-flash-001"
+    gemini_model: str = "gemini-2.0-flash"
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
     llm_timeout_seconds: float = 25.0
 
     # Database (PostgreSQL in production, SQLite default for local MVP)
@@ -63,13 +69,66 @@ class Settings(BaseSettings):
 
     @property
     def effective_api_key(self) -> str:
-        """Return the first configured LLM API key."""
-        return self.llm_api_key or self.openrouter_api_key or self.openai_api_key
+        """Return the active LLM API key for the resolved provider."""
+        return self.resolve_llm()["api_key"]
 
     @property
     def cors_origin_list(self) -> List[str]:
         """Parse comma-separated CORS origins."""
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    def resolve_llm(self) -> dict:
+        """Resolve which OpenAI-compatible endpoint to use for text + vision."""
+        provider = (self.llm_provider or "auto").strip().lower()
+        gemini_key = (self.gemini_api_key or "").strip()
+        openrouter_key = (self.llm_api_key or self.openrouter_api_key or "").strip()
+        openai_key = (self.openai_api_key or "").strip()
+
+        use_gemini = provider == "gemini" or (provider == "auto" and bool(gemini_key))
+        if use_gemini and gemini_key:
+            return {
+                "provider": "gemini",
+                "api_key": gemini_key,
+                "base_url": self.gemini_base_url.rstrip("/"),
+                "model": self.gemini_model,
+                "vision_model": self.gemini_model,
+            }
+
+        if provider in {"openrouter", "auto"} and openrouter_key:
+            return {
+                "provider": "openrouter",
+                "api_key": openrouter_key,
+                "base_url": self.llm_base_url.rstrip("/"),
+                "model": self.llm_model,
+                "vision_model": self.vision_model,
+            }
+
+        if provider in {"openai", "auto"} and openai_key:
+            return {
+                "provider": "openai",
+                "api_key": openai_key,
+                "base_url": "https://api.openai.com/v1",
+                "model": self.llm_model if not self.llm_model.startswith("google/") else "gpt-4o-mini",
+                "vision_model": self.vision_model if not self.vision_model.startswith("google/") else "gpt-4o-mini",
+            }
+
+        # Explicit gemini requested but no key → empty (local fallback)
+        if provider == "gemini":
+            return {
+                "provider": "gemini",
+                "api_key": "",
+                "base_url": self.gemini_base_url.rstrip("/"),
+                "model": self.gemini_model,
+                "vision_model": self.gemini_model,
+            }
+
+        return {
+            "provider": "none",
+            "api_key": "",
+            "base_url": self.llm_base_url.rstrip("/"),
+            "model": self.llm_model,
+            "vision_model": self.vision_model,
+        }
 
 
 @lru_cache
