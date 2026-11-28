@@ -30,6 +30,13 @@ class Settings(BaseSettings):
     # Database (PostgreSQL in production, SQLite default for local MVP)
     database_url: str = "sqlite:///./skillvolt.db"
 
+    # Environment: development | production
+    environment: str = "development"
+
+    # Bootstrap admin account (optional). On startup, creates/promotes this user.
+    admin_email: str = ""
+    admin_password: str = ""
+
     # Security & Rate Limiting
     secret_key: str = "skillvolt-dev-secret-change-in-production"
     access_token_expire_minutes: int = 60 * 24 * 7
@@ -37,6 +44,22 @@ class Settings(BaseSettings):
     max_image_size_mb: int = 5
     max_audio_size_mb: int = 10
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    # Amharic / local-language ASR (self-hosted Ethio-ASR)
+    # Install optional deps: pip install -r backend/requirements-asr.txt
+    asr_enabled: bool = True
+    asr_provider: str = "ethio"
+    asr_model_id: str = "badrex/Ethio-ASR-amharic"
+    asr_device: str = "cpu"
+    asr_languages: str = "am"
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment.lower() == "production"
+
+    @property
+    def asr_language_list(self) -> List[str]:
+        return [code.strip().lower() for code in self.asr_languages.split(",") if code.strip()]
 
     @property
     def effective_api_key(self) -> str:

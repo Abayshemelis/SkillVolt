@@ -24,6 +24,10 @@ export default function TopicsAndQuizzes({
     try {
       const res = await api.submitQuizAttempt(quizId, selected);
       setResults((prev) => ({ ...prev, [quizId]: res }));
+      const quiz = quizzes.find((q) => q.id === quizId);
+      if (res.correct && quiz?.topic_id && localStorage.getItem("skillvolt_token")) {
+        api.updateProgress(quiz.topic_id, "completed").catch(() => {});
+      }
     } catch {
       // ignore
     }

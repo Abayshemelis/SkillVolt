@@ -1,3 +1,4 @@
+
 # SkillVolt: Multilingual AI-Powered Technology Learning Assistant
 
 > **Technology should speak your language.**
@@ -8,9 +9,12 @@ SkillVolt is a web-based AI learning assistant built with **React + Vite + Tailw
 - **Landing Page & Guided Onboarding**: Platform overview, text/voice/screenshot explanation, supported languages, and one-click sample technology questions.
 - **Adaptive AI Teaching Engine**: Explains concepts at **Beginner**, **Intermediate**, or **Advanced** levels with real-world analogies, practical examples, step-by-step guidance, safety warnings, and **Explain Simpler** / **More Detail** actions.
 - **Multilingual & Technical Term Preservation**: Supports `mixed`, `english`, and `translated` technical terminology modes.
-- **Voice Input & Audio Playback**: Browser Web Speech API (`en-US` / `am-ET`) microphone input with live transcript display, plus SpeechSynthesis audio playback & replay, and explicit text fallback.
+- **Voice Input & Audio Playback**: English uses browser Web Speech; **Amharic uses self-hosted Ethio-ASR** (MediaRecorder upload → `/assistant/voice`) when ASR deps are installed, with text fallback always available.
 - **Screenshot & Image Understanding**: Validated image upload (`PNG`, `JPEG`, `WebP`, max 5 MB) with vision-capable LLM support and local guidance fallback.
+- **Learning Dashboard**: Progress, recent conversations, quiz results, and topic recommendations for signed-in learners.
+- **Admin Panel**: User management, language toggles, educational resources, and service monitoring.
 - **Optional Accounts, History, Topics & Quizzes**: JWT authentication, saved preferences, conversation history, curated learning topics, and interactive quizzes.
+- **Production-ready packaging**: PostgreSQL via Docker Compose, nginx frontend proxy, and deployment checklist in `DEPLOY.md`.
 
 ## Quick Start
 
@@ -37,5 +41,24 @@ Open `http://localhost:5173`.
 ```bash
 .venv/bin/pytest backend/tests -v
 cd frontend && npm run build
+```
+
+### 5. Amharic Ethio-ASR (optional but recommended)
+Use the **CPU** PyTorch index (avoids a ~GB CUDA download):
+```bash
+.venv/bin/pip install -r backend/requirements-asr.txt \
+  --index-url https://download.pytorch.org/whl/cpu \
+  --extra-index-url https://pypi.org/simple
+# first Amharic mic request downloads badrex/Ethio-ASR-amharic (~600M)
+# lighter CPU option:
+#   ASR_MODEL_ID=b1n1yam/shook-tiny-amharic-600hr
+```
+Requires system `ffmpeg`. Without these packages, Amharic falls back to browser STT / text.
+
+### 6. Production / Docker
+See [`DEPLOY.md`](DEPLOY.md) for PostgreSQL, secrets, HTTPS, and admin bootstrap.
+
+```bash
+docker compose up --build
 ```
 

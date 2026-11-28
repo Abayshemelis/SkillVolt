@@ -61,6 +61,8 @@ export const api = {
       method: "POST",
       body: formData,
     }),
+  getSpeechCapabilities: (language = "am") =>
+    request(`/assistant/speech-capabilities?language=${encodeURIComponent(language)}`),
   submitFeedback: (payload) =>
     request("/assistant/feedback", {
       method: "POST",
@@ -93,6 +95,40 @@ export const api = {
     request(`/quizzes/${quizId}/attempts`, {
       method: "POST",
       body: JSON.stringify({ submitted_answer: submittedAnswer }),
+    }),
+  getProgress: () => request("/progress"),
+  updateProgress: (topicId, completionStatus = "completed") =>
+    request("/progress", {
+      method: "POST",
+      body: JSON.stringify({
+        topic_id: topicId,
+        completion_status: completionStatus,
+      }),
+    }),
+  getDashboard: () => request("/dashboard"),
+  adminMonitoring: () => request("/admin/monitoring"),
+  adminUsers: () => request("/admin/users"),
+  adminUpdateUser: (userId, payload) =>
+    request(`/admin/users/${userId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  adminLanguages: () => request("/admin/languages"),
+  adminUpdateLanguage: (code, isActive) =>
+    request(`/admin/languages/${code}`, {
+      method: "PATCH",
+      body: JSON.stringify({ is_active: isActive }),
+    }),
+  adminResources: () => request("/admin/resources"),
+  adminCreateResource: (payload) =>
+    request("/admin/resources", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  adminUpdateResource: (id, payload) =>
+    request(`/admin/resources/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
     }),
 };
 

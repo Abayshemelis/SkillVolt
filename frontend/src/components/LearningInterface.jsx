@@ -5,6 +5,7 @@ import {
   BookOpen,
   History,
   Image as ImageIcon,
+  LayoutDashboard,
   Lightbulb,
   Loader2,
   LogIn,
@@ -13,6 +14,7 @@ import {
   MicOff,
   Plus,
   Send,
+  Shield,
   Sparkles,
   ThumbsDown,
   ThumbsUp,
@@ -34,8 +36,12 @@ export default function LearningInterface({
   onTechTermModeChange,
   initialQuestion,
   onClearInitialQuestion,
+  resumeConversationId,
+  onClearResumeConversation,
   onBackHome,
   onOpenTopics,
+  onOpenDashboard,
+  onOpenAdmin,
   user,
   onUserChange,
 }) {
@@ -68,6 +74,12 @@ export default function LearningInterface({
     startListening,
     stopListening,
     speak,
+    voiceNotice,
+    voiceExperimental,
+    useServerAsr,
+    isTranscribing,
+    setIsTranscribing,
+    setTranscript,
   } = useSpeech(language);
 
   useEffect(() => {
@@ -90,6 +102,95 @@ export default function LearningInterface({
       setInput(transcript);
     }
   }, [transcript]);
+
+  const applyAssistantResponse = (res, userContent, inputType = "text") => {
+    if (res.conversation_id) {
+      setConversationId(res.conversation_id);
+      if (user) {
+        api
+          .getConversations()
+          .then((c) => setConversations(c.conversations || []))
+          .catch(() => {});
+      }
+    }
+
+    const aiMessage = {
+      id: res.message_id || `ai-${Date.now()}`,
+      sender: "assistant",
+      content: res.answer,
+      analogy: res.analogy,
+      examples: res.examples || [],
+      steps: res.steps || [],
+      warnings: res.warnings || [],
+      suggestedFollowUp: res.suggested_follow_up || [],
+      providerError: res.provider_error,
+    };
+    setMessages((prev) => {
+      const withoutPending = prev.filter((m) => m.id !== "pending-user");
+      return [
+        ...withoutPending,
+        {
+          id: `user-${Date.now()}`,
+          sender: "user",
+          content: userContent,
+          inputType,
+        },
+        aiMessage,
+      ];
+    });
+  };
+
+  const sendVoiceAudio = async (audioBlob) => {
+    setErrorMsg("");
+    setSpeechError("");
+    setIsTranscribing(true);
+    setLoading(true);
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: "pending-user",
+        sender: "user",
+        content: isAm ? "ድምጽ በመተንተን ላይ..." : "Transcribing your voice...",
+        inputType: "voice",
+      },
+    ]);
+
+    try {
+      const formData = new FormData();
+      const extension = (audioBlob.type || "audio/webm").includes("ogg")
+        ? "ogg"
+        : (audioBlob.type || "").includes("mp4")
+          ? "m4a"
+          : "webm";
+      formData.append("audio", audioBlob, `question.${extension}`);
+      formData.append("explanation_language", language);
+      formData.append("learning_level", learningLevel);
+      formData.append("technical_term_mode", techTermMode);
+      if (conversationId) {
+        formData.append("conversation_id", conversationId);
+      }
+
+      const res = await api.submitVoiceTranscript(formData);
+      if (res.status === "transcription_unavailable") {
+        throw new Error(res.message || "Speech recognition unavailable");
+      }
+      const spoken = res.transcript || "";
+      setTranscript(spoken);
+      setInput(spoken);
+      applyAssistantResponse(res, spoken || (isAm ? "[ድምጽ ጥያቄ]" : "[Voice question]"), "voice");
+    } catch (err) {
+      setMessages((prev) => prev.filter((m) => m.id !== "pending-user"));
+      setErrorMsg(
+        err.message ||
+          (isAm
+            ? "የድምጽ መለያ አልተሳካም። እባክዎ በጽሑፍ ይጻፉ።"
+            : "Voice recognition failed. Please type your question.")
+      );
+    } finally {
+      setIsTranscribing(false);
+      setLoading(false);
+    }
+  };
 
   const sendQuestion = async (textToSend, action = "explain") => {
     const cleanText = (textToSend ?? input).trim();
@@ -186,6 +287,15 @@ export default function LearningInterface({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialQuestion]);
+
+  useEffect(() => {
+    if (resumeConversationId) {
+      const id = resumeConversationId;
+      onClearResumeConversation?.();
+      loadConversation(id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resumeConversationId]);
 
   const handleImageSelect = (e) => {
     const file = e.target.files?.[0];
@@ -339,6 +449,26 @@ export default function LearningInterface({
             <BookOpen className="w-4 h-4 text-emerald-600" />
             {isAm ? "ርዕሶች እና ፈተናዎች" : "Topics & Quizzes"}
           </button>
+          {user && (
+            <button
+              type="button"
+              onClick={onOpenDashboard}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
+            >
+              <LayoutDashboard className="w-4 h-4 text-emerald-600" />
+              {isAm ? "የመማር ዳሽቦርድ" : "Learning Dashboard"}
+            </button>
+          )}
+          {user?.role === "admin" && (
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
+            >
+              <Shield className="w-4 h-4 text-amber-600" />
+              {isAm ? "አስተዳዳሪ" : "Admin Panel"}
+            </button>
+          )}
           <button
             type="button"
             onClick={onBackHome}
@@ -726,6 +856,16 @@ export default function LearningInterface({
           <div ref={messagesEndRef} />
         </div>
 
+        {/* Amharic voice capability notice (FR-29, FR-31) */}
+        {voiceExperimental && voiceNotice && !errorMsg && !speechError && (
+          <div className="max-w-3xl w-full mx-auto px-4 pb-2">
+            <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 text-amber-950 text-xs sm:text-sm px-3.5 py-2.5 rounded-xl">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+              <span>{voiceNotice}</span>
+            </div>
+          </div>
+        )}
+
         {/* Error / Speech Notice */}
         {(errorMsg || speechError) && (
           <div className="max-w-3xl w-full mx-auto px-4 pb-2">
@@ -793,27 +933,46 @@ export default function LearningInterface({
 
               <button
                 type="button"
-                onClick={() =>
-                  isListening
-                    ? stopListening()
-                    : startListening((spoken) => sendQuestion(spoken))
-                }
+                disabled={loading || isTranscribing}
+                onClick={() => {
+                  if (isListening) {
+                    stopListening();
+                    return;
+                  }
+                  if (useServerAsr) {
+                    startListening((audioBlob) => sendVoiceAudio(audioBlob));
+                  } else {
+                    startListening((spoken) => sendQuestion(spoken));
+                  }
+                }}
                 className={`p-2.5 rounded-xl border transition shrink-0 ${
-                  isListening
+                  isListening || isTranscribing
                     ? "bg-rose-600 border-rose-600 text-white animate-pulse"
                     : sttSupported
                       ? "border-slate-200 hover:bg-slate-100 text-slate-600"
                       : "border-slate-200 text-slate-400"
                 }`}
                 title={
-                  isListening
-                    ? "Stop recording"
-                    : isAm
-                      ? "በድምጽ ጠይቅ"
-                      : "Ask by voice"
+                  isTranscribing
+                    ? isAm
+                      ? "ድምጽ በመተንተን ላይ..."
+                      : "Transcribing..."
+                    : isListening
+                      ? useServerAsr
+                        ? isAm
+                          ? "ቅጂውን አቁም"
+                          : "Stop recording"
+                        : "Stop recording"
+                      : useServerAsr
+                        ? isAm
+                          ? "በEthio-ASR በድምጽ ጠይቅ"
+                          : "Ask by voice (Ethio-ASR)"
+                        : isAm
+                          ? "በድምጽ ጠይቅ"
+                          : "Ask by voice"
                 }
               >
-                {isListening ? (
+                {isListening || isTranscribing ? (
                   <MicOff className="w-5 h-5" />
                 ) : (
                   <Mic className="w-5 h-5" />
@@ -831,13 +990,21 @@ export default function LearningInterface({
                   }
                 }}
                 placeholder={
-                  isListening
+                  isTranscribing
                     ? isAm
-                      ? "እያዳመጥኩ ነው... ይናገሩ"
-                      : "Listening... speak your question"
-                    : isAm
-                      ? "የቴክኖሎጂ ጥያቄዎን እዚህ ይጻፉ..."
-                      : "Ask any technology question..."
+                      ? "ድምጽዎ ወደ ጽሑፍ እየተቀየረ ነው..."
+                      : "Converting your speech to text..."
+                    : isListening
+                      ? useServerAsr
+                        ? isAm
+                          ? "እየቀዳሁ ነው... ሲጨርሱ ማይክሮፎኑን እንደገና ይጫኑ"
+                          : "Recording... tap mic again when finished"
+                        : isAm
+                          ? "እያዳመጥኩ ነው... ይናገሩ"
+                          : "Listening... speak your question"
+                      : isAm
+                        ? "የቴክኖሎጂ ጥያቄዎን እዚህ ይጻፉ..."
+                        : "Ask any technology question..."
                 }
                 className="flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3.5 py-2.5 text-sm sm:text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />

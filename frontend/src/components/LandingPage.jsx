@@ -4,8 +4,10 @@ import {
   BookOpen,
   Globe,
   Image as ImageIcon,
+  LayoutDashboard,
   MessageSquare,
   Mic,
+  Shield,
   Sparkles,
   Volume2,
   Zap,
@@ -43,7 +45,10 @@ export default function LandingPage({
   onLanguageChange,
   onStartLearning,
   onOpenTopics,
+  onOpenDashboard,
+  onOpenAdmin,
   languages,
+  user,
 }) {
   const isAm = language === "am";
 
@@ -99,6 +104,26 @@ export default function LandingPage({
               <BookOpen className="w-4 h-4" />
               {isAm ? "ርዕሶች እና ፈተናዎች" : "Topics & Quizzes"}
             </button>
+            {user && (
+              <button
+                type="button"
+                onClick={onOpenDashboard}
+                className="hidden sm:inline-flex items-center gap-1.5 text-sm font-medium text-slate-700 hover:text-emerald-700 px-3 py-1.5"
+              >
+                <LayoutDashboard className="w-4 h-4" />
+                {isAm ? "ዳሽቦርድ" : "Dashboard"}
+              </button>
+            )}
+            {user?.role === "admin" && (
+              <button
+                type="button"
+                onClick={onOpenAdmin}
+                className="hidden md:inline-flex items-center gap-1.5 text-sm font-medium text-slate-700 hover:text-emerald-700 px-3 py-1.5"
+              >
+                <Shield className="w-4 h-4" />
+                Admin
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onStartLearning()}
@@ -178,8 +203,8 @@ export default function LandingPage({
             </h2>
             <p className="mt-2 text-sm text-slate-600 leading-relaxed">
               {isAm
-                ? "በማይክሮፎን ጥያቄዎን ይናገሩ እና መልሱን በድምጽ ያዳምጡ (browser በሚደግፍበት ቦታ)።"
-                : "Speak your question using your microphone and listen to explanations with built-in audio replay."}
+                ? "በማይክሮፎን ጥያቄዎን ይናገሩ እና መልሱን በድምጽ ያዳምጡ። አማርኛ ድምጽ እንደ አሳሹ ሊለያይ ይችላል — ጽሑፍ ሁልጊዜ ይሰራል።"
+                : "Speak your question using your microphone and listen to explanations with built-in audio replay. Amharic voice quality varies by browser; text always works."}
             </p>
           </div>
 

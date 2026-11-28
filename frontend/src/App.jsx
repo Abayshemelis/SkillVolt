@@ -2,14 +2,17 @@ import React, { useEffect, useState } from "react";
 import LandingPage from "./components/LandingPage";
 import LearningInterface from "./components/LearningInterface";
 import TopicsAndQuizzes from "./components/TopicsAndQuizzes";
+import Dashboard from "./components/Dashboard";
+import AdminPanel from "./components/AdminPanel";
 import { api } from "./services/api";
 
 export default function App() {
-  const [view, setView] = useState("landing"); // landing | learn | topics
+  const [view, setView] = useState("landing"); // landing | learn | topics | dashboard | admin
   const [language, setLanguage] = useState("en");
   const [learningLevel, setLearningLevel] = useState("beginner");
   const [techTermMode, setTechTermMode] = useState("mixed");
   const [initialQuestion, setInitialQuestion] = useState("");
+  const [resumeConversationId, setResumeConversationId] = useState(null);
   const [languages, setLanguages] = useState([]);
   const [user, setUser] = useState(null);
 
@@ -34,8 +37,33 @@ export default function App() {
     if (question) {
       setInitialQuestion(question);
     }
+    setResumeConversationId(null);
     setView("learn");
   };
+
+  const handleResumeConversation = (conversationId) => {
+    setResumeConversationId(conversationId);
+    setInitialQuestion("");
+    setView("learn");
+  };
+
+  if (view === "admin") {
+    return (
+      <AdminPanel language={language} onBackHome={() => setView("landing")} />
+    );
+  }
+
+  if (view === "dashboard") {
+    return (
+      <Dashboard
+        language={language}
+        onBackHome={() => setView("landing")}
+        onOpenLearn={handleStartLearning}
+        onOpenTopics={() => setView("topics")}
+        onResumeConversation={handleResumeConversation}
+      />
+    );
+  }
 
   if (view === "topics") {
     return (
@@ -58,8 +86,12 @@ export default function App() {
         onTechTermModeChange={setTechTermMode}
         initialQuestion={initialQuestion}
         onClearInitialQuestion={() => setInitialQuestion("")}
+        resumeConversationId={resumeConversationId}
+        onClearResumeConversation={() => setResumeConversationId(null)}
         onBackHome={() => setView("landing")}
         onOpenTopics={() => setView("topics")}
+        onOpenDashboard={() => setView("dashboard")}
+        onOpenAdmin={() => setView("admin")}
         user={user}
         onUserChange={setUser}
       />
@@ -72,8 +104,10 @@ export default function App() {
       onLanguageChange={setLanguage}
       onStartLearning={handleStartLearning}
       onOpenTopics={() => setView("topics")}
+      onOpenDashboard={() => setView("dashboard")}
+      onOpenAdmin={() => setView("admin")}
       languages={languages}
+      user={user}
     />
   );
 }
-

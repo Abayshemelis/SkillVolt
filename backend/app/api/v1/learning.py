@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.deps import get_current_user, get_optional_user
 from app.db.database import get_db
-from app.db.models import LearningProgress, QuizAttempt, User
+from app.db.models import EducationalResource, LearningProgress, QuizAttempt, User
 from app.schemas import ProgressUpdateRequest, QuizAttemptRequest
 from app.services.knowledge_base import evaluate_quiz_attempt, get_quizzes, get_topics
 
@@ -14,8 +14,19 @@ router = APIRouter(tags=["Learning & Assessment"])
 
 
 @router.get("/topics")
-def list_topics():
-    return {"topics": get_topics()}
+def list_topics(db: Session = Depends(get_db)):
+    extras = [
+        {
+            "topic_id": r.topic_id,
+            "title": r.title,
+            "source_url": r.source_url,
+            "verified": r.verified,
+        }
+        for r in db.query(EducationalResource)
+        .filter(EducationalResource.is_active.is_(True))
+        .all()
+    ]
+    return {"topics": get_topics(extra_resources=extras)}
 
 
 @router.get("/progress")

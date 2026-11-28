@@ -1,7 +1,7 @@
 """Database engine and session management (PostgreSQL-ready, SQLite default for MVP)."""
 
 from typing import Generator
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.core.config import get_settings
@@ -14,9 +14,12 @@ class Base(DeclarativeBase):
 def _build_engine():
     settings = get_settings()
     connect_args = {}
+    engine_kwargs = {"future": True}
     if settings.database_url.startswith("sqlite"):
         connect_args = {"check_same_thread": False}
-    return create_engine(settings.database_url, connect_args=connect_args, future=True)
+    else:
+        engine_kwargs["pool_pre_ping"] = True
+    return create_engine(settings.database_url, connect_args=connect_args, **engine_kwargs)
 
 
 engine = _build_engine()
@@ -32,8 +35,33 @@ def get_db() -> Generator[Session, None, None]:
         db.close()
 
 
+def _sqlite_add_missing_columns() -> None:
+    """Best-effort additive migration for local SQLite MVP databases."""
+    settings = get_settings()
+    if not settings.database_url.startswith("sqlite"):
+        return
+    statements = [
+        "ALTER TABLE users ADD COLUMN is_active BOOLEAN DEFAULT 1 NOT NULL",
+    ]
+    with engine.begin() as conn:
+        for statement in statements:
+            try:
+                conn.execute(text(statement))
+            except Exception:
+                # Column already exists
+                pass
+
+
 def init_db() -> None:
-    """Create tables if they do not exist."""
+    """Create tables if they do not exist, then seed baseline data."""
     from app.db import models  # noqa: F401
+    from app.db.seed import run_startup_seed
+
     Base.metadata.create_all(bind=engine)
+    _sqlite_add_missing_columns()
+    db = SessionLocal()
+    try:
+        run_startup_seed(db)
+    finally:
+        db.close()
 

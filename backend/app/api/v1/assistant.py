@@ -12,7 +12,12 @@ from app.db.database import get_db
 from app.db.models import Conversation, FeedbackRecord, Message, User
 from app.schemas import AIResponseSchema, ChatRequest, FeedbackRequest
 from app.services.ai_engine import TeachingRequest, teaching_engine
-from app.services.speech_service import get_speech_capabilities, validate_audio_upload
+from app.services.speech_service import (
+    get_speech_capabilities,
+    server_asr_supports,
+    transcribe_uploaded_audio,
+    validate_audio_upload,
+)
 from app.services.vision_service import analyze_tech_image
 
 router = APIRouter(prefix="/assistant", tags=["AI Assistant"])
@@ -100,6 +105,12 @@ async def submit_chat_question(
     return AIResponseSchema(**data)
 
 
+@router.get("/speech-capabilities")
+def speech_capabilities(language: str = "am"):
+    """Expose browser vs server ASR mode for the learning UI."""
+    return get_speech_capabilities(language)
+
+
 @router.post("/voice", dependencies=[Depends(enforce_rate_limit)])
 async def submit_voice_question(
     audio: Optional[UploadFile] = File(default=None),
@@ -112,16 +123,39 @@ async def submit_voice_question(
     db: Session = Depends(get_db),
 ):
     settings = get_settings()
+    asr_provider_used = "browser_transcript"
+    raw_audio: Optional[bytes] = None
+    audio_mime = "audio/webm"
+
     if audio is not None:
         raw_audio = await audio.read()
-        validate_audio_upload(raw_audio, audio.content_type, settings.max_audio_size_mb)
+        audio_mime = validate_audio_upload(
+            raw_audio, audio.content_type, settings.max_audio_size_mb
+        )
 
     clean_transcript = (transcript or "").strip()
+
+    # Prefer server-side Ethio-ASR for Amharic when audio is present
+    if raw_audio and server_asr_supports(explanation_language):
+        try:
+            asr_result = transcribe_uploaded_audio(
+                raw_audio, audio_mime, explanation_language
+            )
+            clean_transcript = asr_result.text
+            asr_provider_used = asr_result.provider
+        except HTTPException:
+            # If a browser/client transcript was also provided, keep text fallback (FR-29)
+            if not clean_transcript:
+                raise
+
     if not clean_transcript:
         return {
             "status": "transcription_unavailable",
             "message": (
-                "No spoken text transcript was received. Please use browser speech recognition "
+                "No spoken text was recognized. For Amharic, install server ASR "
+                "(pip install -r backend/requirements-asr.txt), speak again, or type your question."
+                if explanation_language == "am"
+                else "No spoken text transcript was received. Please use browser speech recognition "
                 "or type your question in the text box."
             ),
             "speech_capabilities": get_speech_capabilities(explanation_language),
@@ -141,6 +175,7 @@ async def submit_voice_question(
     data["conversation_id"] = conv_id
     data["message_id"] = msg_id
     data["transcript"] = clean_transcript
+    data["asr_provider"] = asr_provider_used
     data["speech_capabilities"] = get_speech_capabilities(explanation_language)
     return data
 

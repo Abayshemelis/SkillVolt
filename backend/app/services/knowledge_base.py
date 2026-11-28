@@ -155,8 +155,30 @@ QUIZZES: List[Dict[str, Any]] = [
 ]
 
 
-def get_topics() -> List[Dict[str, Any]]:
-    return LEARNING_TOPICS
+def get_topics(extra_resources: List[Dict[str, Any]] | None = None) -> List[Dict[str, Any]]:
+    """Return curated topics, optionally merging admin-managed resources."""
+    extras_by_topic: Dict[str, List[Dict[str, Any]]] = {}
+    for resource in extra_resources or []:
+        extras_by_topic.setdefault(resource["topic_id"], []).append(
+            {
+                "title": resource["title"],
+                "source_url": resource["source_url"],
+                "verified": resource.get("verified", True),
+            }
+        )
+
+    topics: List[Dict[str, Any]] = []
+    for topic in LEARNING_TOPICS:
+        merged = dict(topic)
+        base_resources = list(topic.get("resources", []))
+        seen_urls = {r["source_url"] for r in base_resources}
+        for extra in extras_by_topic.get(topic["id"], []):
+            if extra["source_url"] not in seen_urls:
+                base_resources.append(extra)
+                seen_urls.add(extra["source_url"])
+        merged["resources"] = base_resources
+        topics.append(merged)
+    return topics
 
 
 def get_quizzes() -> List[Dict[str, Any]]:

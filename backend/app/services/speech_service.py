@@ -1,9 +1,22 @@
-"""Modular speech service interface (FR-24 to FR-31, NFR-19)."""
+"""Modular speech service: validation, capabilities, and Ethio-ASR transcription (FR-24 to FR-31, NFR-19)."""
 
-from typing import Any, Dict
+from __future__ import annotations
+
+import io
+import logging
+import subprocess
+import tempfile
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Dict, Optional
+
 from fastapi import HTTPException, status
 
+from app.core.config import get_settings
 from app.services.languages import get_language
+
+logger = logging.getLogger(__name__)
 
 ALLOWED_AUDIO_TYPES = {
     "audio/webm",
@@ -12,7 +25,10 @@ ALLOWED_AUDIO_TYPES = {
     "audio/x-wav",
     "audio/mpeg",
     "audio/mp4",
+    "audio/wave",
 }
+
+TARGET_SAMPLE_RATE = 16_000
 
 
 def validate_audio_upload(content: bytes, content_type: str | None, max_size_mb: int) -> str:
@@ -36,15 +52,274 @@ def validate_audio_upload(content: bytes, content_type: str | None, max_size_mb:
     return normalized or "audio/webm"
 
 
+def _ffmpeg_to_wav_mono_16k(audio_bytes: bytes, suffix: str = ".webm") -> bytes:
+    """Convert arbitrary browser audio to 16 kHz mono WAV via ffmpeg."""
+    with tempfile.TemporaryDirectory(prefix="skillvolt_asr_") as tmp:
+        src = Path(tmp) / f"input{suffix}"
+        dst = Path(tmp) / "output.wav"
+        src.write_bytes(audio_bytes)
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(src),
+            "-ac",
+            "1",
+            "-ar",
+            str(TARGET_SAMPLE_RATE),
+            "-f",
+            "wav",
+            str(dst),
+        ]
+        try:
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                check=False,
+                timeout=60,
+            )
+        except FileNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="ffmpeg is required for Amharic speech recognition. Install ffmpeg or type your question.",
+            ) from exc
+        except subprocess.TimeoutExpired as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Audio conversion timed out. Please record a shorter clip or type your question.",
+            ) from exc
+        if proc.returncode != 0 or not dst.exists():
+            stderr = (proc.stderr or b"").decode("utf-8", errors="ignore")[-400:]
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Could not process the audio recording. {stderr or 'Please try WAV format or type your question.'}",
+            )
+        return dst.read_bytes()
+
+
+def _suffix_for_mime(mime_type: str) -> str:
+    mapping = {
+        "audio/webm": ".webm",
+        "audio/ogg": ".ogg",
+        "audio/mpeg": ".mp3",
+        "audio/mp4": ".m4a",
+        "audio/wav": ".wav",
+        "audio/x-wav": ".wav",
+        "audio/wave": ".wav",
+    }
+    return mapping.get(mime_type, ".webm")
+
+
+@dataclass
+class TranscriptionResult:
+    text: str
+    language: str
+    provider: str
+    confidence: Optional[float] = None
+
+
+class EthioASREngine:
+    """Lazy-loaded Hugging Face CTC ASR for Amharic (Ethio-ASR)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._model = None
+        self._processor = None
+        self._device = "cpu"
+        self._load_error: Optional[str] = None
+        self._loaded_model_id: Optional[str] = None
+
+    @property
+    def available(self) -> bool:
+        if self._model is not None:
+            return True
+        try:
+            import torch  # noqa: F401
+            import transformers  # noqa: F401
+        except Exception as exc:  # pragma: no cover - depends on optional install
+            self._load_error = (
+                "ASR dependencies missing. Install with: "
+                "pip install -r backend/requirements-asr.txt"
+            )
+            logger.info("ASR unavailable: %s (%s)", self._load_error, exc)
+            return False
+        return True
+
+    def status(self) -> Dict[str, Any]:
+        settings = get_settings()
+        return {
+            "enabled": settings.asr_enabled,
+            "provider": settings.asr_provider,
+            "model_id": settings.asr_model_id,
+            "device": settings.asr_device,
+            "dependencies_installed": self.available or self._model is not None,
+            "model_loaded": self._model is not None,
+            "load_error": self._load_error,
+            "server_languages": settings.asr_language_list,
+        }
+
+    def _ensure_loaded(self) -> None:
+        if self._model is not None:
+            return
+        with self._lock:
+            if self._model is not None:
+                return
+            settings = get_settings()
+            try:
+                import torch
+                from transformers import AutoModelForCTC, AutoProcessor
+            except Exception as exc:  # pragma: no cover
+                self._load_error = f"ASR dependencies not installed: {exc}"
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=(
+                        "Amharic server speech recognition is not installed. "
+                        "Run: pip install -r backend/requirements-asr.txt — or type your question."
+                    ),
+                ) from exc
+
+            device = settings.asr_device
+            if device.startswith("cuda"):
+                try:
+                    if not torch.cuda.is_available():
+                        device = "cpu"
+                except Exception:
+                    device = "cpu"
+
+            model_id = settings.asr_model_id
+            logger.info("Loading ASR model %s on %s ...", model_id, device)
+            try:
+                processor = AutoProcessor.from_pretrained(model_id)
+                model = AutoModelForCTC.from_pretrained(model_id)
+                model.to(device)
+                model.eval()
+            except Exception as exc:
+                self._load_error = str(exc)
+                logger.exception("Failed to load ASR model")
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=(
+                        "Could not load the Amharic ASR model. "
+                        "Check ASR_MODEL_ID / network access, or type your question."
+                    ),
+                ) from exc
+
+            self._processor = processor
+            self._model = model
+            self._device = device
+            self._loaded_model_id = model_id
+            self._load_error = None
+            logger.info("ASR model ready: %s", model_id)
+
+    def transcribe_wav_bytes(self, wav_bytes: bytes, language_code: str) -> TranscriptionResult:
+        self._ensure_loaded()
+        assert self._model is not None and self._processor is not None
+
+        import numpy as np
+        import torch
+        import wave
+
+        with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
+            sample_rate = wf.getframerate()
+            n_channels = wf.getnchannels()
+            sampwidth = wf.getsampwidth()
+            frames = wf.readframes(wf.getnframes())
+
+        if sampwidth != 2:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Unsupported WAV sample width after conversion. Please type your question.",
+            )
+
+        audio = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
+        if n_channels > 1:
+            audio = audio.reshape(-1, n_channels).mean(axis=1)
+
+        if sample_rate != TARGET_SAMPLE_RATE:
+            # Lightweight linear resample if ffmpeg somehow left a different rate
+            duration = audio.shape[0] / float(sample_rate)
+            target_length = max(1, int(duration * TARGET_SAMPLE_RATE))
+            indices = np.linspace(0, audio.shape[0] - 1, target_length)
+            audio = np.interp(indices, np.arange(audio.shape[0]), audio).astype(np.float32)
+            sample_rate = TARGET_SAMPLE_RATE
+
+        inputs = self._processor(audio, sampling_rate=sample_rate, return_tensors="pt", padding=True)
+        inputs = {k: v.to(self._device) for k, v in inputs.items()}
+
+        with torch.no_grad():
+            logits = self._model(**inputs).logits
+            pred_ids = torch.argmax(logits, dim=-1)
+
+        text = self._processor.batch_decode(pred_ids)[0]
+        cleaned = " ".join(str(text).split()).strip()
+        if not cleaned:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "ድምጽ አልተለየም። እባክዎ በግልጽ ይናገሩ ወይም ጥያቄዎን በጽሑፍ ይጻፉ።"
+                    if language_code == "am"
+                    else "No speech was recognized. Please speak clearly or type your question."
+                ),
+            )
+
+        settings = get_settings()
+        return TranscriptionResult(
+            text=cleaned,
+            language=language_code,
+            provider=f"ethio_asr:{self._loaded_model_id or settings.asr_model_id}",
+        )
+
+
+_asr_engine = EthioASREngine()
+
+
+def get_asr_engine() -> EthioASREngine:
+    return _asr_engine
+
+
+def server_asr_supports(language_code: str) -> bool:
+    settings = get_settings()
+    return (
+        settings.asr_enabled
+        and settings.asr_provider.lower() in {"ethio", "ethio-asr", "huggingface"}
+        and language_code.lower() in settings.asr_language_list
+    )
+
+
+def transcribe_uploaded_audio(
+    audio_bytes: bytes,
+    content_type: str,
+    language_code: str,
+) -> TranscriptionResult:
+    """Convert uploaded browser audio and run server-side ASR when configured."""
+    if not server_asr_supports(language_code):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Server ASR is not enabled for this language. Provide a transcript or type your question.",
+        )
+
+    mime = (content_type or "audio/webm").lower().split(";")[0].strip()
+    wav_bytes = _ffmpeg_to_wav_mono_16k(audio_bytes, suffix=_suffix_for_mime(mime))
+    return _asr_engine.transcribe_wav_bytes(wav_bytes, language_code)
+
+
 def get_speech_capabilities(language_code: str) -> Dict[str, Any]:
     """Return speech capability metadata for the requested language."""
     lang = get_language(language_code)
+    asr_status = _asr_engine.status()
+    configured = server_asr_supports(language_code)
+    deps_ready = bool(asr_status["dependencies_installed"] or asr_status["model_loaded"])
+    uses_server = configured and deps_ready
     return {
         "language": lang.code,
         "speech_locale": lang.speech_locale,
         "voice_supported": lang.voice_supported,
-        "asr_mode": "browser_web_speech_api",
+        "asr_mode": "server_ethio_asr" if uses_server else "browser_web_speech_api",
         "tts_mode": "browser_speech_synthesis",
         "fallback": "text",
+        "server_asr_configured": configured,
+        "server_asr_enabled": uses_server,
+        "server_asr_ready": uses_server,
+        "asr": asr_status if configured else None,
+        "recommended_client_mode": "media_recorder_upload" if uses_server else "browser_stt",
     }
-

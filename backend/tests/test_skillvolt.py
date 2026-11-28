@@ -220,3 +220,153 @@ def test_auth_preferences_conversations_and_learning(client: TestClient):
     assert attempt.json()["correct"] is True
     assert attempt.json()["score"] == 100
 
+    progress = client.post(
+        "/api/v1/progress",
+        headers=headers,
+        json={"topic_id": "internet-networking", "completion_status": "completed"},
+    )
+    assert progress.status_code == 200
+
+    dashboard = client.get("/api/v1/dashboard", headers=headers)
+    assert dashboard.status_code == 200
+    dash = dashboard.json()
+    assert dash["stats"]["completed_topics"] >= 1
+    assert len(dash["recommendations"]) >= 1
+    assert dash["stats"]["quiz_attempts"] >= 1
+
+
+def test_speech_capabilities_and_voice_with_transcript(client: TestClient):
+    caps = client.get("/api/v1/assistant/speech-capabilities", params={"language": "am"})
+    assert caps.status_code == 200
+    body = caps.json()
+    assert body["language"] == "am"
+    assert body["fallback"] == "text"
+    assert "server_asr_configured" in body
+
+    # Without ASR deps, browser transcript path still works (FR-29)
+    voice = client.post(
+        "/api/v1/assistant/voice",
+        data={
+            "transcript": "What is an IP address?",
+            "explanation_language": "en",
+            "learning_level": "beginner",
+        },
+    )
+    assert voice.status_code == 200
+    data = voice.json()
+    assert data["transcript"] == "What is an IP address?"
+    assert "IP address" in data["answer"]
+    assert data["asr_provider"] == "browser_transcript"
+
+
+def test_voice_audio_uses_mocked_ethio_asr(client: TestClient, monkeypatch):
+    from app.services import speech_service
+
+    class FakeResult:
+        text = "IP address ምንድን ነው?"
+        language = "am"
+        provider = "ethio_asr:test-model"
+        confidence = 0.91
+
+    monkeypatch.setattr(speech_service, "server_asr_supports", lambda _lang: True)
+    monkeypatch.setattr(
+        speech_service,
+        "transcribe_uploaded_audio",
+        lambda *_args, **_kwargs: FakeResult(),
+    )
+
+    # Import path used by the route
+    import app.api.v1.assistant as assistant_api
+
+    monkeypatch.setattr(assistant_api, "server_asr_supports", lambda _lang: True)
+    monkeypatch.setattr(
+        assistant_api,
+        "transcribe_uploaded_audio",
+        lambda *_args, **_kwargs: FakeResult(),
+    )
+
+    wav_header = (
+        b"RIFF$\x00\x00\x00WAVEfmt "
+        b"\x10\x00\x00\x00\x01\x00\x01\x00"
+        b"\x80>\x00\x00\x00}\x00\x00\x02\x00\x10\x00"
+        b"data\x00\x00\x00\x00"
+    )
+    res = client.post(
+        "/api/v1/assistant/voice",
+        files={"audio": ("clip.wav", wav_header, "audio/wav")},
+        data={
+            "explanation_language": "am",
+            "learning_level": "beginner",
+        },
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["transcript"] == "IP address ምንድን ነው?"
+    assert data["asr_provider"] == "ethio_asr:test-model"
+    assert data["language"] == "am"
+
+
+def test_admin_panel_and_language_toggle(client: TestClient):
+    from app.core.security import hash_password
+    from app.db.database import SessionLocal
+    from app.db.models import User, UserPreference
+
+    db = SessionLocal()
+    admin = User(
+        email="admin@skillvolt.et",
+        password_hash=hash_password("adminpassword123"),
+        role="admin",
+        is_active=True,
+    )
+    db.add(admin)
+    db.flush()
+    db.add(UserPreference(user_id=admin.id))
+    db.commit()
+    db.close()
+
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@skillvolt.et", "password": "adminpassword123"},
+    )
+    assert login.status_code == 200
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    monitoring = client.get("/api/v1/admin/monitoring", headers=headers)
+    assert monitoring.status_code == 200
+    assert "counts" in monitoring.json()
+
+    users = client.get("/api/v1/admin/users", headers=headers)
+    assert users.status_code == 200
+    assert any(u["email"] == "admin@skillvolt.et" for u in users.json()["users"])
+
+    lang_update = client.patch(
+        "/api/v1/admin/languages/om",
+        headers=headers,
+        json={"is_active": True},
+    )
+    assert lang_update.status_code == 200
+    assert lang_update.json()["is_active"] is True
+
+    langs = client.get("/api/v1/languages")
+    codes = {item["code"]: item for item in langs.json()["languages"]}
+    assert codes["om"]["is_active"] is True
+
+    resource = client.post(
+        "/api/v1/admin/resources",
+        headers=headers,
+        json={
+            "topic_id": "computer-fundamentals",
+            "title": "Extra Literacy Guide",
+            "source_url": "https://example.com/literacy",
+        },
+    )
+    assert resource.status_code == 201
+
+    forbidden = client.post(
+        "/api/v1/auth/register",
+        json={"email": "learner2@skillvolt.et", "password": "securepassword123"},
+    )
+    learner_headers = {"Authorization": f"Bearer {forbidden.json()['access_token']}"}
+    blocked = client.get("/api/v1/admin/monitoring", headers=learner_headers)
+    assert blocked.status_code == 403
+

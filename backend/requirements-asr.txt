@@ -1,0 +1,19 @@
+# Optional Amharic / Ethio-ASR speech recognition stack (CPU-first)
+#
+# Install with the PyTorch CPU index so you do NOT download CUDA (~GB):
+#
+#   .venv/bin/pip install -r backend/requirements-asr.txt \
+#     --index-url https://download.pytorch.org/whl/cpu \
+#     --extra-index-url https://pypi.org/simple
+#
+# Default model: badrex/Ethio-ASR-amharic (~600M params, CPU-capable but slow)
+# Lighter alternative:
+#   ASR_MODEL_ID=b1n1yam/shook-tiny-amharic-600hr
+
+torch>=2.2.0
+torchaudio>=2.2.0
+transformers>=4.44.0
+accelerate>=0.33.0
+numpy>=1.26.0
+sentencepiece>=0.2.0
+protobuf>=4.25.0

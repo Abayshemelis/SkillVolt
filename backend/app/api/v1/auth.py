@@ -38,6 +38,11 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password.",
         )
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account has been deactivated. Contact an administrator.",
+        )
     token = create_access_token(subject=user.id, role=user.role)
     return TokenResponse(access_token=token)
 
@@ -54,6 +59,7 @@ def get_me(current_user: User = Depends(get_current_user)):
         id=current_user.id,
         email=current_user.email,
         role=current_user.role,
+        is_active=current_user.is_active,
         created_at=current_user.created_at,
     )
 
