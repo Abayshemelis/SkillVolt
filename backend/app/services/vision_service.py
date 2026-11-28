@@ -54,6 +54,7 @@ async def analyze_tech_image(
                 },
             ],
             "temperature": 0.3,
+            "max_tokens": 1200,
         }
         headers = {
             "Authorization": f"Bearer {api_key}",

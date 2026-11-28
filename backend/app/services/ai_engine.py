@@ -189,6 +189,7 @@ class OpenAICompatibleProvider(AIProvider):
             "model": self.model,
             "messages": messages,
             "temperature": 0.4,
+            "max_tokens": 1400,
         }
         headers = {
             "Authorization": f"Bearer {self.api_key}",
