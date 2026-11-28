@@ -15,6 +15,20 @@ cd frontend && npm install && npm run dev
 
 Open `http://localhost:5173`.
 
+## Production with Vercel + Neon (Serverless PostgreSQL)
+
+1. **Create a Neon database** at [neon.tech](https://neon.tech) and copy its connection string (e.g. `postgresql://user:password@ep-xxx.aws.neon.tech/neondb?sslmode=require`).
+   - [database.py](file:///home/amazi1075/Work/SkillVolt/backend/app/db/database.py) automatically converts `postgres://` / `postgresql://` to `postgresql+psycopg://` and enables `pool_pre_ping` + `pool_recycle=300`.
+2. **Import the repository in Vercel** (the repo includes [vercel.json](file:///home/amazi1075/Work/SkillVolt/vercel.json), [api/index.py](file:///home/amazi1075/Work/SkillVolt/api/index.py), and root [requirements.txt](file:///home/amazi1075/Work/SkillVolt/requirements.txt)).
+3. **Add Environment Variables in Vercel Project Settings**:
+   - `DATABASE_URL`: your Neon connection string
+   - `SECRET_KEY`: a long random secret (`openssl rand -hex 32`)
+   - `ENVIRONMENT`: `production`
+   - `LLM_API_KEY`: your OpenRouter/OpenAI key (optional; falls back to offline educational mode if unset)
+   - `CORS_ORIGINS`: `https://your-project.vercel.app`
+   - `ADMIN_EMAIL` / `ADMIN_PASSWORD`: optional initial admin account
+4. **Deploy** — Vercel builds `frontend/dist` and serves `/api/*` and `/health` via FastAPI.
+
 ## Production with Docker (PostgreSQL + HTTPS-ready reverse proxy)
 
 1. Set secrets in a `.env` file next to `docker-compose.yml`:

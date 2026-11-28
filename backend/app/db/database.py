@@ -11,15 +11,26 @@ class Base(DeclarativeBase):
     """SQLAlchemy declarative base."""
 
 
+def _normalize_database_url(url: str) -> str:
+    """Normalize Neon/Heroku-style postgres:// or postgresql:// URLs to use psycopg v3."""
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://") :]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url[len("postgresql://") :]
+    return url
+
+
 def _build_engine():
     settings = get_settings()
+    db_url = _normalize_database_url(settings.database_url)
     connect_args = {}
     engine_kwargs = {"future": True}
-    if settings.database_url.startswith("sqlite"):
+    if db_url.startswith("sqlite"):
         connect_args = {"check_same_thread": False}
     else:
         engine_kwargs["pool_pre_ping"] = True
-    return create_engine(settings.database_url, connect_args=connect_args, **engine_kwargs)
+        engine_kwargs["pool_recycle"] = 300
+    return create_engine(db_url, connect_args=connect_args, **engine_kwargs)
 
 
 engine = _build_engine()
