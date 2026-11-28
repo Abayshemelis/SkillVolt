@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import io
 import logging
 import subprocess
@@ -11,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+import httpx
 from fastapi import HTTPException, status
 
 from app.core.config import get_settings
@@ -286,12 +288,79 @@ def server_asr_supports(language_code: str) -> bool:
     )
 
 
+def _gemini_asr_available() -> bool:
+    settings = get_settings()
+    return bool((settings.gemini_api_key or "").strip())
+
+
+def _transcribe_with_gemini(audio_bytes: bytes, mime_type: str, language_code: str) -> TranscriptionResult:
+    """Fallback cloud ASR via Gemini native audio input when local torch/Ethio-ASR is not installed."""
+    settings = get_settings()
+    api_key = (settings.gemini_api_key or "").strip()
+    if not api_key:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Amharic server speech recognition is not installed and GEMINI_API_KEY is not set.",
+        )
+
+    lang_name = "Amharic (አማርኛ)" if language_code == "am" else "English"
+    b64_audio = base64.b64encode(audio_bytes).decode("ascii")
+    payload = {
+        "contents": [
+            {
+                "parts": [
+                    {
+                        "text": (
+                            f"Transcribe the spoken {lang_name} audio accurately. "
+                            "Return ONLY the transcribed text, with no extra commentary."
+                        )
+                    },
+                    {
+                        "inline_data": {
+                            "mime_type": mime_type or "audio/webm",
+                            "data": b64_audio,
+                        }
+                    },
+                ]
+            }
+        ],
+        "generationConfig": {"temperature": 0.0, "maxOutputTokens": 300},
+    }
+    models = [settings.gemini_model, "gemini-3.5-flash", "gemini-3.5-flash-lite"]
+    last_err: Optional[Exception] = None
+    with httpx.Client(timeout=20.0) as client:
+        for model_name in dict.fromkeys(models):
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+            try:
+                resp = client.post(url, json=payload)
+                if resp.status_code in {404, 429, 502, 503}:
+                    continue
+                resp.raise_for_status()
+                candidates = resp.json().get("candidates", [])
+                parts = candidates[0].get("content", {}).get("parts", []) if candidates else []
+                text = " ".join(p.get("text", "") for p in parts).strip()
+                if text:
+                    return TranscriptionResult(
+                        text=text,
+                        language=language_code,
+                        provider=f"gemini_asr:{model_name}",
+                    )
+            except Exception as exc:
+                last_err = exc
+                continue
+
+    raise HTTPException(
+        status_code=status.HTTP_502_BAD_GATEWAY,
+        detail=f"Could not transcribe audio right now ({type(last_err).__name__ if last_err else 'empty'}). Please try again or type your question.",
+    )
+
+
 def transcribe_uploaded_audio(
     audio_bytes: bytes,
     content_type: str,
     language_code: str,
 ) -> TranscriptionResult:
-    """Convert uploaded browser audio and run server-side ASR when configured."""
+    """Convert uploaded browser audio and run Ethio-ASR (or Gemini audio fallback in cloud)."""
     if not server_asr_supports(language_code):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -299,8 +368,17 @@ def transcribe_uploaded_audio(
         )
 
     mime = (content_type or "audio/webm").lower().split(";")[0].strip()
-    wav_bytes = _ffmpeg_to_wav_mono_16k(audio_bytes, suffix=_suffix_for_mime(mime))
-    return _asr_engine.transcribe_wav_bytes(wav_bytes, language_code)
+    if _asr_engine.available:
+        wav_bytes = _ffmpeg_to_wav_mono_16k(audio_bytes, suffix=_suffix_for_mime(mime))
+        return _asr_engine.transcribe_wav_bytes(wav_bytes, language_code)
+
+    if _gemini_asr_available():
+        return _transcribe_with_gemini(audio_bytes, mime, language_code)
+
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Amharic server speech recognition is not installed. Run: pip install -r backend/requirements-asr.txt — or type your question.",
+    )
 
 
 _TTS_VOICE_MAP = {
@@ -353,14 +431,20 @@ def get_speech_capabilities(language_code: str) -> Dict[str, Any]:
     lang = get_language(language_code)
     asr_status = _asr_engine.status()
     configured = server_asr_supports(language_code)
-    deps_ready = bool(asr_status["dependencies_installed"] or asr_status["model_loaded"])
-    uses_server = configured and deps_ready
+    ethio_ready = bool(asr_status["dependencies_installed"] or asr_status["model_loaded"])
+    cloud_ready = _gemini_asr_available()
+    uses_server = configured and (ethio_ready or cloud_ready)
+    asr_mode = (
+        "server_ethio_asr"
+        if (configured and ethio_ready)
+        else ("server_gemini_asr" if (configured and cloud_ready) else "browser_web_speech_api")
+    )
     return {
         "language": lang.code,
         "speech_locale": lang.speech_locale,
         "voice_supported": lang.voice_supported,
-        "asr_mode": "server_ethio_asr" if uses_server else "browser_web_speech_api",
-        "tts_mode": "browser_speech_synthesis",
+        "asr_mode": asr_mode,
+        "tts_mode": "edge_tts_and_browser",
         "fallback": "text",
         "server_asr_configured": configured,
         "server_asr_enabled": uses_server,
