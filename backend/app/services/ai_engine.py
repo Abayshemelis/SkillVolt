@@ -541,7 +541,16 @@ class AITeachingEngine:
         except Exception as exc:
             # Graceful degradation with transparent error notice (NFR-16, TC-12)
             fallback_resp = await self.fallback.generate(req)
-            fallback_resp.provider_error = f"AI provider connection failed ({type(exc).__name__}). Showing offline educational response."
+            detail = type(exc).__name__
+            if isinstance(exc, httpx.HTTPStatusError):
+                detail = f"HTTPStatusError {exc.response.status_code}"
+                try:
+                    err_msg = exc.response.json().get("error", {}).get("message", "")
+                    if err_msg:
+                        detail = f"{detail}: {err_msg[:140]}"
+                except Exception:
+                    pass
+            fallback_resp.provider_error = f"AI provider connection failed ({detail}). Showing offline educational response."
             return fallback_resp
 
 
