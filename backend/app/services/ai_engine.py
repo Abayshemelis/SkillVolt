@@ -545,7 +545,10 @@ class AITeachingEngine:
             if isinstance(exc, httpx.HTTPStatusError):
                 detail = f"HTTPStatusError {exc.response.status_code}"
                 try:
-                    err_msg = exc.response.json().get("error", {}).get("message", "")
+                    body = exc.response.json()
+                    if isinstance(body, list) and body:
+                        body = body[0]
+                    err_msg = body.get("error", {}).get("message", "") if isinstance(body, dict) else ""
                     if err_msg:
                         detail = f"{detail}: {err_msg[:140]}"
                 except Exception:

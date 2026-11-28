@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://openrouter.ai/api/v1"
     llm_model: str = "google/gemini-3.5-flash-lite"
     vision_model: str = "google/gemini-3.5-flash-lite"
-    gemini_model: str = "gemini-2.0-flash"
+    gemini_model: str = "gemini-2.5-flash"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
     llm_timeout_seconds: float = 25.0
 
