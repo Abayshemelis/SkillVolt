@@ -60,6 +60,7 @@ export default function LearningInterface({
   const [authPassword, setAuthPassword] = useState("");
   const [authError, setAuthError] = useState("");
   const [feedbackSent, setFeedbackSent] = useState({});
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
 
   const fileInputRef = useRef(null);
   const messagesEndRef = useRef(null);
@@ -85,6 +86,17 @@ export default function LearningInterface({
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, loading]);
+
+  useEffect(() => {
+    if (!isListening) {
+      setRecordingSeconds(0);
+      return undefined;
+    }
+    const timer = setInterval(() => {
+      setRecordingSeconds((s) => s + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isListening]);
 
   useEffect(() => {
     if (user) {
@@ -888,6 +900,63 @@ export default function LearningInterface({
         {/* Input Composer */}
         <footer className="bg-white border-t border-slate-200 px-4 py-3">
           <div className="max-w-3xl mx-auto">
+            {(isListening || isTranscribing) && (
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs sm:text-sm text-rose-900">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {isTranscribing ? (
+                    <Loader2 className="w-4 h-4 animate-spin text-rose-600 shrink-0" />
+                  ) : (
+                    <span className="relative flex h-3 w-3 shrink-0">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
+                      <span className="relative inline-flex rounded-full h-3 w-3 bg-rose-600" />
+                    </span>
+                  )}
+                  <div className="min-w-0">
+                    <div className="font-semibold flex items-center gap-2">
+                      <span>
+                        {isTranscribing
+                          ? isAm
+                            ? "ድምጽዎ ወደ ጽሑፍ እየተቀየረ ነው..."
+                            : "Converting voice to text..."
+                          : isAm
+                            ? "ድምጽ በመቅዳት ላይ..."
+                            : "Recording voice..."}
+                      </span>
+                      {isListening && (
+                        <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-rose-100 text-rose-800">
+                          {String(Math.floor(recordingSeconds / 60)).padStart(2, "0")}:
+                          {String(recordingSeconds % 60).padStart(2, "0")}
+                        </span>
+                      )}
+                    </div>
+                    {transcript && isListening && (
+                      <p className="text-xs text-rose-800/90 truncate mt-0.5">
+                        {isAm ? "የተሰማው: " : "Heard: "}
+                        {transcript}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {isListening && (
+                  <button
+                    type="button"
+                    onClick={stopListening}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition shrink-0"
+                  >
+                    <MicOff className="w-3.5 h-3.5" />
+                    {useServerAsr
+                      ? isAm
+                        ? "አቁም እና ላክ"
+                        : "Stop & Send"
+                      : isAm
+                        ? "ቅጂውን አቁም"
+                        : "Stop"}
+                  </button>
+                )}
+              </div>
+            )}
+
             {imagePreview && (
               <div className="mb-2.5 inline-flex items-center gap-2 bg-slate-100 p-2 rounded-xl border border-slate-200">
                 <img
