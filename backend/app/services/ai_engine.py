@@ -171,11 +171,19 @@ def _default_follow_ups(language: str) -> List[str]:
 class OpenAICompatibleProvider(AIProvider):
     """Calls any OpenAI-compatible chat completions API (OpenRouter, OpenAI, local vLLM/Ollama)."""
 
-    def __init__(self, api_key: str, base_url: str, model: str, timeout: float = 25.0) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        base_url: str,
+        model: str,
+        timeout: float = 25.0,
+        fallback_models: Optional[List[str]] = None,
+    ) -> None:
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.timeout = timeout
+        self.fallback_models = fallback_models or []
 
     async def generate(self, req: TeachingRequest) -> TeachingResponse:
         messages: List[Dict[str, str]] = [{"role": "system", "content": _build_system_prompt(req)}]
@@ -186,36 +194,47 @@ class OpenAICompatibleProvider(AIProvider):
                 messages.append({"role": role, "content": content})
         messages.append({"role": "user", "content": req.message})
 
-        payload = {
-            "model": self.model,
-            "messages": messages,
-            "temperature": 0.4,
-            "max_tokens": 1400,
-        }
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
+        models_to_try = [self.model] + [m for m in self.fallback_models if m != self.model]
+        last_response: Optional[httpx.Response] = None
+
         async with httpx.AsyncClient(timeout=self.timeout) as client:
-            for attempt in range(2):
-                try:
-                    response = await client.post(
-                        f"{self.base_url}/chat/completions",
-                        headers=headers,
-                        json=payload,
-                    )
-                except httpx.TimeoutException:
-                    if attempt == 0:
+            for model_name in models_to_try:
+                payload = {
+                    "model": model_name,
+                    "messages": messages,
+                    "temperature": 0.4,
+                    "max_tokens": 1400,
+                }
+                for attempt in range(2):
+                    try:
+                        response = await client.post(
+                            f"{self.base_url}/chat/completions",
+                            headers=headers,
+                            json=payload,
+                        )
+                    except httpx.TimeoutException:
+                        if attempt == 0:
+                            await asyncio.sleep(1.0)
+                            continue
+                        raise
+                    last_response = response
+                    if response.status_code in {429, 502, 503} and attempt == 0:
                         await asyncio.sleep(1.0)
                         continue
-                    raise
-                if response.status_code in {429, 502, 503} and attempt == 0:
-                    await asyncio.sleep(1.5)
-                    continue
-                response.raise_for_status()
-                data = response.json()
-                raw_content = data["choices"][0]["message"]["content"]
-                return _parse_llm_json(raw_content, req, provider_mode="external_llm")
+                    if response.status_code in {404, 429, 502, 503} and model_name != models_to_try[-1]:
+                        break
+                    response.raise_for_status()
+                    data = response.json()
+                    raw_content = data["choices"][0]["message"]["content"]
+                    return _parse_llm_json(raw_content, req, provider_mode="external_llm")
+
+        if last_response is not None:
+            last_response.raise_for_status()
+        raise RuntimeError("No AI models succeeded.")
 
 
 class LocalEducationalProvider(AIProvider):
@@ -535,11 +554,17 @@ class AITeachingEngine:
         settings = get_settings()
         llm = settings.resolve_llm()
         if llm["api_key"]:
+            fallback_models = (
+                ["gemini-3.5-flash", "gemini-3.5-flash-lite"]
+                if llm["provider"] == "gemini"
+                else []
+            )
             return OpenAICompatibleProvider(
                 api_key=llm["api_key"],
                 base_url=llm["base_url"],
                 model=llm["model"],
                 timeout=settings.llm_timeout_seconds,
+                fallback_models=fallback_models,
             )
         return None
 
