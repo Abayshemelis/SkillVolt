@@ -1,0 +1,88 @@
+"""Learning topics, progress tracking, and quizzes endpoints (SRS 9.6)."""
+
+from typing import Optional
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+
+from app.api.v1.deps import get_current_user, get_optional_user
+from app.db.database import get_db
+from app.db.models import LearningProgress, QuizAttempt, User
+from app.schemas import ProgressUpdateRequest, QuizAttemptRequest
+from app.services.knowledge_base import evaluate_quiz_attempt, get_quizzes, get_topics
+
+router = APIRouter(tags=["Learning & Assessment"])
+
+
+@router.get("/topics")
+def list_topics():
+    return {"topics": get_topics()}
+
+
+@router.get("/progress")
+def get_progress(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    records = db.query(LearningProgress).filter(LearningProgress.user_id == current_user.id).all()
+    return {
+        "progress": [
+            {
+                "topic_id": r.topic_id,
+                "completion_status": r.completion_status,
+                "updated_at": r.updated_at,
+            }
+            for r in records
+        ]
+    }
+
+
+@router.post("/progress")
+def update_progress(
+    payload: ProgressUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    record = (
+        db.query(LearningProgress)
+        .filter(
+            LearningProgress.user_id == current_user.id,
+            LearningProgress.topic_id == payload.topic_id,
+        )
+        .first()
+    )
+    if record is None:
+        record = LearningProgress(
+            user_id=current_user.id,
+            topic_id=payload.topic_id,
+            completion_status=payload.completion_status,
+        )
+        db.add(record)
+    else:
+        record.completion_status = payload.completion_status
+    db.commit()
+    return {"topic_id": record.topic_id, "completion_status": record.completion_status}
+
+
+@router.get("/quizzes")
+def list_quizzes():
+    return {"quizzes": get_quizzes()}
+
+
+@router.post("/quizzes/{quiz_id}/attempts")
+def submit_quiz_attempt(
+    quiz_id: str,
+    payload: QuizAttemptRequest,
+    current_user: Optional[User] = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    result = evaluate_quiz_attempt(quiz_id, payload.submitted_answer)
+    if result is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quiz not found.")
+
+    attempt = QuizAttempt(
+        user_id=current_user.id if current_user else None,
+        quiz_id=quiz_id,
+        submitted_answer=payload.submitted_answer,
+        score=result["score"],
+    )
+    db.add(attempt)
+    db.commit()
+    return result
+

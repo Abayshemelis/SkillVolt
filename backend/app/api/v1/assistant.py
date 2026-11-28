@@ -1,0 +1,186 @@
+"""AI Assistant endpoints: chat, voice, image, feedback (SRS 9.4)."""
+
+import json
+from typing import Optional
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from sqlalchemy.orm import Session
+
+from app.api.v1.deps import get_optional_user
+from app.core.config import get_settings
+from app.core.security import enforce_rate_limit, validate_image_bytes
+from app.db.database import get_db
+from app.db.models import Conversation, FeedbackRecord, Message, User
+from app.schemas import AIResponseSchema, ChatRequest, FeedbackRequest
+from app.services.ai_engine import TeachingRequest, teaching_engine
+from app.services.speech_service import get_speech_capabilities, validate_audio_upload
+from app.services.vision_service import analyze_tech_image
+
+router = APIRouter(prefix="/assistant", tags=["AI Assistant"])
+
+
+def _persist_turn(
+    db: Session,
+    user: Optional[User],
+    conversation_id: Optional[str],
+    user_text: str,
+    input_type: str,
+    ai_dict: dict,
+) -> tuple[Optional[str], Optional[str]]:
+    """Persist conversation turn when a conversation_id or authenticated user is present."""
+    conv: Optional[Conversation] = None
+    if conversation_id:
+        conv = db.query(Conversation).filter(Conversation.id == conversation_id).first()
+        if conv and conv.user_id and (user is None or conv.user_id != user.id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have access to this conversation.",
+            )
+    elif user is not None:
+        title = user_text[:60] + ("..." if len(user_text) > 60 else "")
+        conv = Conversation(user_id=user.id, title=title or "Learning Session")
+        db.add(conv)
+        db.flush()
+
+    if conv is None:
+        return None, None
+
+    user_msg = Message(
+        conversation_id=conv.id,
+        sender="user",
+        content=user_text,
+        input_type=input_type,
+    )
+    ai_msg = Message(
+        conversation_id=conv.id,
+        sender="assistant",
+        content=ai_dict["answer"],
+        input_type="text",
+        metadata_json=json.dumps({
+            "examples": ai_dict.get("examples", []),
+            "steps": ai_dict.get("steps", []),
+            "analogy": ai_dict.get("analogy"),
+            "suggested_follow_up": ai_dict.get("suggested_follow_up", []),
+        }),
+    )
+    db.add(user_msg)
+    db.add(ai_msg)
+    db.commit()
+    return conv.id, ai_msg.id
+
+
+@router.post("/chat", response_model=AIResponseSchema, dependencies=[Depends(enforce_rate_limit)])
+async def submit_chat_question(
+    payload: ChatRequest,
+    current_user: Optional[User] = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    history = [{"sender": m.sender, "content": m.content} for m in payload.history]
+    if not history and payload.conversation_id:
+        conv = db.query(Conversation).filter(Conversation.id == payload.conversation_id).first()
+        if conv:
+            if conv.user_id and (current_user is None or conv.user_id != current_user.id):
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied.")
+            history = [{"sender": m.sender, "content": m.content} for m in conv.messages[-8:]]
+
+    req = TeachingRequest(
+        message=payload.message,
+        explanation_language=payload.explanation_language,
+        learning_level=payload.learning_level,
+        technical_term_mode=payload.technical_term_mode,
+        action=payload.action,
+        history=history,
+    )
+    result = await teaching_engine.teach(req)
+    data = result.to_dict()
+    conv_id, msg_id = _persist_turn(
+        db, current_user, payload.conversation_id, payload.message, "text", data
+    )
+    data["conversation_id"] = conv_id
+    data["message_id"] = msg_id
+    return AIResponseSchema(**data)
+
+
+@router.post("/voice", dependencies=[Depends(enforce_rate_limit)])
+async def submit_voice_question(
+    audio: Optional[UploadFile] = File(default=None),
+    transcript: Optional[str] = Form(default=None),
+    explanation_language: str = Form(default="en"),
+    learning_level: str = Form(default="beginner"),
+    technical_term_mode: str = Form(default="mixed"),
+    conversation_id: Optional[str] = Form(default=None),
+    current_user: Optional[User] = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    settings = get_settings()
+    if audio is not None:
+        raw_audio = await audio.read()
+        validate_audio_upload(raw_audio, audio.content_type, settings.max_audio_size_mb)
+
+    clean_transcript = (transcript or "").strip()
+    if not clean_transcript:
+        return {
+            "status": "transcription_unavailable",
+            "message": (
+                "No spoken text transcript was received. Please use browser speech recognition "
+                "or type your question in the text box."
+            ),
+            "speech_capabilities": get_speech_capabilities(explanation_language),
+        }
+
+    req = TeachingRequest(
+        message=clean_transcript,
+        explanation_language=explanation_language,
+        learning_level=learning_level,
+        technical_term_mode=technical_term_mode,
+    )
+    result = await teaching_engine.teach(req)
+    data = result.to_dict()
+    conv_id, msg_id = _persist_turn(
+        db, current_user, conversation_id, clean_transcript, "voice", data
+    )
+    data["conversation_id"] = conv_id
+    data["message_id"] = msg_id
+    data["transcript"] = clean_transcript
+    data["speech_capabilities"] = get_speech_capabilities(explanation_language)
+    return data
+
+
+@router.post("/image", response_model=AIResponseSchema, dependencies=[Depends(enforce_rate_limit)])
+async def submit_image_question(
+    image: UploadFile = File(...),
+    question: str = Form(default=""),
+    explanation_language: str = Form(default="en"),
+    learning_level: str = Form(default="beginner"),
+    conversation_id: Optional[str] = Form(default=None),
+    current_user: Optional[User] = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    settings = get_settings()
+    content = await image.read()
+    mime_type = validate_image_bytes(content, image.content_type, settings.max_image_size_mb)
+
+    data = await analyze_tech_image(
+        image_bytes=content,
+        mime_type=mime_type,
+        question=question,
+        language_code=explanation_language,
+        learning_level=learning_level,
+    )
+    user_label = question.strip() or f"[Uploaded screenshot: {image.filename or 'image'}]"
+    conv_id, msg_id = _persist_turn(db, current_user, conversation_id, user_label, "image", data)
+    data["conversation_id"] = conv_id
+    data["message_id"] = msg_id
+    return AIResponseSchema(**data)
+
+
+@router.post("/feedback", status_code=status.HTTP_201_CREATED)
+def submit_feedback(payload: FeedbackRequest, db: Session = Depends(get_db)):
+    record = FeedbackRecord(
+        message_id=payload.message_id,
+        rating=payload.rating,
+        comment=payload.comment,
+    )
+    db.add(record)
+    db.commit()
+    return {"status": "recorded", "id": record.id}
+

@@ -1,0 +1,547 @@
+"""Modular AI Teaching Engine (SRS Sections 6.3, 6.4, 6.5, 11.1-11.4)."""
+
+import json
+import re
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional
+
+import httpx
+
+from app.core.config import get_settings
+from app.services.languages import get_language
+
+_TECH_KEYWORDS = {
+    "computer", "laptop", "pc", "phone", "smartphone", "android", "iphone", "ios",
+    "windows", "linux", "ubuntu", "macos", "software", "hardware", "cpu", "ram",
+    "memory", "disk", "ssd", "file", "folder", "internet", "web", "website", "http",
+    "https", "ip", "dns", "router", "wifi", "wi-fi", "network", "networking",
+    "firewall", "password", "2fa", "security", "cybersecurity", "phishing", "virus",
+    "malware", "vpn", "encryption", "code", "coding", "programming", "python",
+    "javascript", "html", "css", "react", "api", "rest", "database", "sql",
+    "postgresql", "sqlite", "server", "cloud", "ai", "llm", "machine learning",
+    "git", "github", "terminal", "command", "bug", "error", "app", "application",
+    "browser", "email", "digital", "technology", "tech", "variable", "loop", "function",
+    "ኮምፒውተር", "ኢንተርኔት", "ኔትወርክ", "ሶፍትዌር", "ሃርድዌር", "ፕሮግራሚንግ", "ዳታቤዝ",
+    "ሳይበር", "ደህንነት", "ስልክ", "አፕ", "ድረ-ገጽ", "ቴክኖሎጂ", "ፋየርዎል", "አይፒ",
+}
+
+_DANGEROUS_PATTERNS = (
+    "rm -rf", "format ", "del /f", "drop table", "drop database", "mkfs", "dd if=",
+)
+
+
+@dataclass
+class TeachingRequest:
+    message: str
+    explanation_language: str = "en"
+    learning_level: str = "beginner"
+    technical_term_mode: str = "mixed"
+    action: str = "explain"  # explain | simplify | elaborate
+    history: List[Dict[str, str]] = field(default_factory=list)
+
+
+@dataclass
+class TeachingResponse:
+    answer: str
+    language: str
+    level: str
+    examples: List[str] = field(default_factory=list)
+    steps: List[str] = field(default_factory=list)
+    suggested_follow_up: List[str] = field(default_factory=list)
+    analogy: Optional[str] = None
+    warnings: List[str] = field(default_factory=list)
+    sources: List[str] = field(default_factory=list)
+    provider_mode: str = "local_fallback"
+    provider_error: Optional[str] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "answer": self.answer,
+            "language": self.language,
+            "level": self.level,
+            "examples": self.examples,
+            "steps": self.steps,
+            "suggested_follow_up": self.suggested_follow_up,
+            "analogy": self.analogy,
+            "warnings": self.warnings,
+            "sources": self.sources,
+            "provider_mode": self.provider_mode,
+            "provider_error": self.provider_error,
+        }
+
+
+class AIProvider(ABC):
+    """Abstract interface for interchangeable AI language model providers (NFR-19)."""
+
+    @abstractmethod
+    async def generate(self, req: TeachingRequest) -> TeachingResponse:
+        """Generate an educational response for the given request."""
+
+
+def _build_system_prompt(req: TeachingRequest) -> str:
+    lang = get_language(req.explanation_language)
+    term_rule = {
+        "mixed": (
+            "Explain concepts in the selected language while preserving important technical terms "
+            "in English (e.g., 'IP address', 'Firewall', 'API', 'Database') when translating them could cause confusion."
+        ),
+        "english": "Keep all technical terms in standard English.",
+        "translated": "Translate technical terms where natural, and optionally include the English term in parentheses.",
+    }.get(req.technical_term_mode, "Preserve key technical terms in English for clarity.")
+
+    level_rule = {
+        "beginner": "Use very simple everyday language, avoid jargon, and explain terms before using them.",
+        "intermediate": "Include helpful technical terminology alongside clear explanations and practical examples.",
+        "advanced": "Provide deeper technical details, architecture context, and edge cases while staying clear.",
+    }.get(req.learning_level, "Use simple beginner-friendly language.")
+
+    action_rule = {
+        "simplify": "The learner asked for a SIMPLER explanation of the previous topic. Make it shorter, gentler, and use an everyday analogy.",
+        "elaborate": "The learner asked for MORE DETAIL on the previous topic. Expand with deeper mechanics and practical steps.",
+        "explain": "Answer the learner's technology question clearly and encouragingly.",
+    }.get(req.action, "Answer the learner's question clearly.")
+
+    return (
+        "You are SkillVolt, a multilingual AI technology educator built to make technology understandable for everyone.\n"
+        f"Language instruction: {lang.prompt_instruction}\n"
+        f"Technical terminology rule: {term_rule}\n"
+        f"Learning level ({req.learning_level}): {level_rule}\n"
+        f"Task mode: {action_rule}\n\n"
+        "Teaching Principles:\n"
+        "1. Explain concepts before introducing complicated terminology.\n"
+        "2. Provide a relatable real-world analogy.\n"
+        "3. Provide practical examples and step-by-step instructions when helpful.\n"
+        "4. Focus on technology education. If the question is completely unrelated to technology, politely explain SkillVolt's technology learning scope.\n"
+        "5. Never fabricate documentation or sources. Communicate uncertainty clearly if unsure.\n"
+        "6. Warn users before any potentially destructive command or operation.\n\n"
+        "Return ONLY valid JSON with these keys:\n"
+        '{\n'
+        '  "answer": "Main educational explanation string",\n'
+        '  "analogy": "Short real-world analogy string or null",\n'
+        '  "examples": ["Practical example 1", ...],\n'
+        '  "steps": ["Step 1...", ...],\n'
+        '  "warnings": ["Safety warning if relevant"],\n'
+        '  "suggested_follow_up": ["Suggested follow-up question 1", "Suggested follow-up question 2"]\n'
+        '}'
+    )
+
+
+def _parse_llm_json(raw_text: str, req: TeachingRequest, provider_mode: str) -> TeachingResponse:
+    cleaned = raw_text.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    try:
+        data = json.loads(cleaned)
+        return TeachingResponse(
+            answer=str(data.get("answer") or raw_text),
+            language=req.explanation_language,
+            level=req.learning_level,
+            analogy=data.get("analogy"),
+            examples=[str(x) for x in (data.get("examples") or [])],
+            steps=[str(x) for x in (data.get("steps") or [])],
+            warnings=[str(x) for x in (data.get("warnings") or [])],
+            suggested_follow_up=[str(x) for x in (data.get("suggested_follow_up") or [])],
+            provider_mode=provider_mode,
+        )
+    except (json.JSONDecodeError, TypeError):
+        return TeachingResponse(
+            answer=raw_text.strip(),
+            language=req.explanation_language,
+            level=req.learning_level,
+            suggested_follow_up=_default_follow_ups(req.explanation_language),
+            provider_mode=provider_mode,
+        )
+
+
+def _default_follow_ups(language: str) -> List[str]:
+    if language == "am":
+        return [
+            "ይህንን በቀላል ምሳሌ ታብራራልኛለህ?",
+            "ይህ በእለት ተእለት ህይወት እንዴት ይጠቅማል?",
+        ]
+    return [
+        "Can you explain this even more simply?",
+        "Can you show a real-world example?",
+    ]
+
+
+class OpenAICompatibleProvider(AIProvider):
+    """Calls any OpenAI-compatible chat completions API (OpenRouter, OpenAI, local vLLM/Ollama)."""
+
+    def __init__(self, api_key: str, base_url: str, model: str, timeout: float = 25.0) -> None:
+        self.api_key = api_key
+        self.base_url = base_url.rstrip("/")
+        self.model = model
+        self.timeout = timeout
+
+    async def generate(self, req: TeachingRequest) -> TeachingResponse:
+        messages: List[Dict[str, str]] = [{"role": "system", "content": _build_system_prompt(req)}]
+        for item in req.history[-8:]:
+            role = "assistant" if item.get("sender") == "assistant" else "user"
+            content = item.get("content", "").strip()
+            if content:
+                messages.append({"role": role, "content": content})
+        messages.append({"role": "user", "content": req.message})
+
+        payload = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": 0.4,
+        }
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+        async with httpx.AsyncClient(timeout=self.timeout) as client:
+            response = await client.post(
+                f"{self.base_url}/chat/completions",
+                headers=headers,
+                json=payload,
+            )
+            response.raise_for_status()
+            data = response.json()
+            raw_content = data["choices"][0]["message"]["content"]
+            return _parse_llm_json(raw_content, req, provider_mode="external_llm")
+
+
+class LocalEducationalProvider(AIProvider):
+    """Deterministic bilingual (EN/AM) educational engine used when no external API key is configured."""
+
+    async def generate(self, req: TeachingRequest) -> TeachingResponse:
+        lang = req.explanation_language
+        level = req.learning_level
+        text_lower = req.message.lower()
+
+        # Check conversation context for follow-ups / simplify / elaborate (FR-12, FR-13, FR-14)
+        context_topic = self._detect_topic(text_lower)
+        if not context_topic and req.history:
+            combined_history = " ".join(m.get("content", "") for m in req.history[-4:]).lower()
+            context_topic = self._detect_topic(combined_history)
+
+        warnings: List[str] = []
+        if any(p in text_lower for p in _DANGEROUS_PATTERNS):
+            warnings.append(
+                "Warning: This command can permanently delete or overwrite data. Always double-check target paths and back up important files first."
+                if lang == "en"
+                else "ማስጠንቀቂያ፡ ይህ ትዕዛዝ (command) ፋይሎችን ወይም መረጃን በቋሚነት ሊያጠፋ ይችላል። ከመጠቀምዎ በፊት የፋይል መንገዱን ያረጋግጡ።"
+            )
+
+        if context_topic:
+            return self._topic_response(context_topic, lang, level, req.action, warnings)
+
+        # Check if greeting
+        if any(g in text_lower for g in ("hello", "hi", "selam", "ሰላም", "hey")):
+            if lang == "am":
+                return TeachingResponse(
+                    answer="ሰላም! እኔ SkillVolt ነኝ — ቴክኖሎጂን በቀላል አማርኛ እና በእንግሊዝኛ እንዲረዱ የምረዳዎት የAI መምህር ነኝ። ዛሬ ምን መማር ይፈልጋሉ?",
+                    language=lang,
+                    level=level,
+                    suggested_follow_up=[
+                        "IP address ምንድን ነው?",
+                        "Firewall እንዴት ይሰራል?",
+                        "በፕሮግራሚንግ ውስጥ variable ምንድን ነው?",
+                    ],
+                    provider_mode="local_fallback",
+                )
+            return TeachingResponse(
+                answer="Hello! I'm SkillVolt, your multilingual technology learning assistant. Ask me any question about computers, networking, cybersecurity, programming, or upload a screenshot to learn step by step!",
+                language=lang,
+                level=level,
+                suggested_follow_up=[
+                    "What is an IP address?",
+                    "What is a firewall?",
+                    "What is an API in simple terms?",
+                ],
+                provider_mode="local_fallback",
+            )
+
+        # Check if off-topic (FR-15)
+        is_tech = any(kw in text_lower for kw in _TECH_KEYWORDS) or len(req.history) > 0
+        if not is_tech and len(req.message.split()) >= 3:
+            if lang == "am":
+                return TeachingResponse(
+                    answer=(
+                        "ይቅርታ፣ እኔ SkillVolt ነኝ እና ትኩረቴ የቴክኖሎጂ ትምህርት ላይ ብቻ ነው "
+                        "(ለምሳሌ ኮምፒውተር፣ ኢንተርኔት፣ ኔትወርኪንግ፣ ፕሮግራሚንግ፣ ሳይበር ደህንነት እና ዳታቤዝ)። "
+                        "ከቴክኖሎጂ ጋር የተያያዘ ጥያቄ ካለዎት በደስታ አብራራልዎታለሁ!"
+                    ),
+                    language=lang,
+                    level=level,
+                    suggested_follow_up=["IP address ምንድን ነው?", "Firewall ምንድን ነው?"],
+                    provider_mode="local_fallback",
+                )
+            return TeachingResponse(
+                answer=(
+                    "I'm SkillVolt, and I focus specifically on technology education—such as computers, "
+                    "networking, programming, cybersecurity, databases, and digital literacy. "
+                    "Please ask a technology-related question and I'll be happy to explain it clearly!"
+                ),
+                language=lang,
+                level=level,
+                suggested_follow_up=["What is an IP address?", "What is a firewall?"],
+                provider_mode="local_fallback",
+            )
+
+        # Generic tech guidance with uncertainty communication (FR-16)
+        if lang == "am":
+            return TeachingResponse(
+                answer=(
+                    f"ስለ «{req.message}» ጥሩ የቴክኖሎጂ ጥያቄ ጠይቀዋል። "
+                    "በአሁኑ ጊዜ የውጭ AI ሞዴል (LLM API key) ስላልተገናኘ ዝርዝር ብጁ መልስ መፍጠር አልተቻለም። "
+                    "ነገር ግን ስለ IP address፣ Firewall፣ API፣ Database፣ Variable ወይም የኮምፒውተር መሰረታዊ ነገሮች ዝርዝር ትምህርት መጠየቅ ይችላሉ።"
+                ),
+                language=lang,
+                level=level,
+                warnings=warnings,
+                suggested_follow_up=["IP address ምንድን ነው?", "Firewall ምንድን ነው?"],
+                provider_mode="local_fallback",
+            )
+        return TeachingResponse(
+            answer=(
+                f"Great technology question about \"{req.message}\"! "
+                "Right now SkillVolt is running in offline educational mode (no external LLM API key configured), "
+                "so I want to be transparent about my limits: I can give full structured lessons on core topics like "
+                "IP addresses, firewalls, APIs, databases, variables, and hardware vs. software, or you can connect an API key in `.env` for open-ended AI tutoring."
+            ),
+            language=lang,
+            level=level,
+            warnings=warnings,
+            suggested_follow_up=["What is an IP address?", "What is a firewall?", "What is an API?"],
+            provider_mode="local_fallback",
+        )
+
+    def _detect_topic(self, text: str) -> Optional[str]:
+        if any(k in text for k in ("ip address", "ipv4", "ipv6", "አይፒ", "ip ")):
+            return "ip_address"
+        if any(k in text for k in ("firewall", "ፋየርዎል")):
+            return "firewall"
+        if any(k in text for k in ("api", "ኤፒአይ")):
+            return "api"
+        if any(k in text for k in ("database", "sql", "ዳታቤዝ")):
+            return "database"
+        if any(k in text for k in ("variable", "ቫሪያብል")):
+            return "variable"
+        if any(k in text for k in ("hardware", "software", "ሃርድዌር", "ሶፍትዌር")):
+            return "hardware_software"
+        return None
+
+    def _topic_response(
+        self,
+        topic: str,
+        lang: str,
+        level: str,
+        action: str,
+        warnings: List[str],
+    ) -> TeachingResponse:
+        if topic == "ip_address":
+            if lang == "am":
+                ans = (
+                    "IP address (አይፒ አድራሻ) ማለት በኢንተርኔት ወይም በኔትወርክ ላይ ለእያንዳንዱ መሳሪያ (ስልክ፣ ኮምፒውተር) የሚሰጥ ልዩ መለያ ቁጥር ነው።"
+                    if action == "simplify" or level == "beginner"
+                    else "IP address (Internet Protocol address) በኔትወርክ ላይ ያሉ መሳሪያዎች እርስ በርስ መረጃ እንዲለዋወጡ የሚያስችል ልዩ አድራሻ ነው። IPv4 (ለምሳሌ 192.168.1.1) እና IPv6 አሉ።"
+                )
+                return TeachingResponse(
+                    answer=ans,
+                    language=lang,
+                    level=level,
+                    analogy="ልክ ደብዳቤ ወደ ትክክለኛው ቤት እንዲደርስ የቤት አድራሻ እንደሚያስፈልግ ሁሉ፣ መረጃም ወደ ትክክለኛው ስልክ ወይም ኮምፒውተር እንዲደርስ IP address ያስፈልጋል።",
+                    examples=["ስልክዎ ከWi-Fi ጋር ሲገናኝ router እንደ 192.168.1.15 ያለ IP address ይሰጠዋል።"],
+                    steps=[
+                        "መሳሪያዎ ከWi-Fi ወይም ሞባይል ዳታ ጋር ይገናኛል።",
+                        "Router ለመሳሪያዎ ልዩ IP address ይመድባል።",
+                        "ድረ-ገጽ ሲከፍቱ መረጃው ወደ እርስዎ IP address ይመለሳል።",
+                    ],
+                    warnings=warnings,
+                    suggested_follow_up=["በIPv4 እና IPv6 መካከል ያለው ልዩነት ምንድን ነው?", "DNS ምንድን ነው?"],
+                    provider_mode="local_fallback",
+                )
+            ans = (
+                "An IP address (Internet Protocol address) is a unique number assigned to every device connected to a network so data knows where to go."
+                if action == "simplify" or level == "beginner"
+                else "An IP address is a numerical label assigned to each device on an IP network for host identification and routing. Most networks use IPv4 (32-bit, like 192.168.1.1) alongside modern IPv6 (128-bit)."
+            )
+            return TeachingResponse(
+                answer=ans,
+                language=lang,
+                level=level,
+                analogy="Think of an IP address like a postal street address: without it, the mail carrier wouldn't know which house should receive a letter.",
+                examples=[
+                    "Your home router might assign your laptop the local IP address 192.168.1.15.",
+                    "When you visit a website, your request travels from your IP address to the website's server IP address.",
+                ],
+                steps=[
+                    "Connect your phone or computer to Wi-Fi or mobile data.",
+                    "Your router automatically assigns a local IP address using DHCP.",
+                    "When you open a webpage, the server sends the page back to your IP address.",
+                ],
+                warnings=warnings,
+                suggested_follow_up=[
+                    "What is the difference between IPv4 and IPv6?",
+                    "How does DNS work with IP addresses?",
+                ],
+                provider_mode="local_fallback",
+            )
+
+        if topic == "firewall":
+            if lang == "am":
+                return TeachingResponse(
+                    answer="Firewall (ፋየርዎል) ወደ ኮምፒውተርዎ ወይም ኔትወርክዎ የሚገባውንና የሚወጣውን የኢንተርኔት ትራፊክ የሚቆጣጠር የደህንነት ስርዓት ነው።",
+                    language=lang,
+                    level=level,
+                    analogy="Firewall ልክ በህንጻ መግቢያ ላይ ቆሞ ማን መግባት እንዳለበትና ማን መከልከል እንዳለበት እንደሚፈትሽ የጥበቃ ሰራተኛ ነው።",
+                    examples=["ያልተፈቀደ ሰው ወደ ኮምፒውተርዎ ፋይሎች በኔትወርክ እንዳይገባ firewall ይከላከላል።"],
+                    steps=[
+                        "የመረጃ ጥያቄ ወደ ኮምፒውተርዎ ይመጣል።",
+                        "Firewall የደህንነት ህጎችን (rules) ይፈትሻል።",
+                        "ደህንነቱ የተጠበቀ ከሆነ ይፈቅዳል፤ አጠራጣሪ ከሆነ ያግዳል።",
+                    ],
+                    warnings=warnings,
+                    suggested_follow_up=["Windows ወይም Ubuntu ላይ firewall እንዴት ይከፈታል?"],
+                    provider_mode="local_fallback",
+                )
+            return TeachingResponse(
+                answer="A firewall is a network security system that monitors and controls incoming and outgoing traffic based on security rules.",
+                language=lang,
+                level=level,
+                analogy="A firewall is like a security guard at a building entrance checking IDs—letting authorized visitors in and blocking suspicious traffic.",
+                examples=["A firewall can block an unknown program on the internet from connecting to a private port on your laptop."],
+                steps=[
+                    "Network traffic arrives at your device or router.",
+                    "The firewall checks the traffic against allow/block rules.",
+                    "Safe connections are allowed through; unauthorized ones are blocked.",
+                ],
+                warnings=warnings,
+                suggested_follow_up=["How do firewalls work?", "What is a network port?"],
+                provider_mode="local_fallback",
+            )
+
+        if topic == "api":
+            if lang == "am":
+                return TeachingResponse(
+                    answer="API (Application Programming Interface) ሁለት ሶፍትዌሮች እርስ በርስ በተደራጀ መንገድ እንዲነጋገሩ የሚያስችል መገናኛ ነው።",
+                    language=lang,
+                    level=level,
+                    analogy="API ልክ በሬስቶራንት ውስጥ ትዕዛዝዎን ወስዶ ወደ ወጥ ቤት የሚያደርስና ምግቡን የሚያመጣ አስተናጋጅ (waiter) ነው።",
+                    examples=["የአየር ሁኔታ አፕሊኬሽን የዛሬውን ሙቀት ከአየር ሁኔታ ሰርቨር በAPI ይጠይቃል።"],
+                    warnings=warnings,
+                    suggested_follow_up=["REST API ምንድን ነው?"],
+                    provider_mode="local_fallback",
+                )
+            return TeachingResponse(
+                answer="An API (Application Programming Interface) is a set of rules that lets two software applications talk to each other and exchange data.",
+                language=lang,
+                level=level,
+                analogy="An API is like a waiter in a restaurant: you (the app) give your order to the waiter, the waiter takes it to the kitchen (the server), and brings back your food (the data).",
+                examples=["A weather app uses a weather API to fetch today's forecast without storing all global weather data on your phone."],
+                warnings=warnings,
+                suggested_follow_up=["What is a REST API?", "What is JSON?"],
+                provider_mode="local_fallback",
+            )
+
+        if topic == "database":
+            if lang == "am":
+                return TeachingResponse(
+                    answer="Database (ዳታቤዝ) መረጃን በተደራጀ ሁኔታ ለማስቀመጥ፣ ለመፈለግ እና ለማዘመን የሚያገለግል የሶፍትዌር ስርዓት ነው።",
+                    language=lang,
+                    level=level,
+                    analogy="ዳታቤዝ ልክ በፊደል እና በርዕስ ተደራጅተው የተቀመጡ መጽሐፍት ያሉበት ቤተ-መጽሐፍት ነው።",
+                    examples=["PostgreSQL እና SQLite ተጠቃሚዎችንና ውይይቶችን በtable መልክ ያስቀምጣሉ።"],
+                    warnings=warnings,
+                    suggested_follow_up=["SQL ምንድን ነው?"],
+                    provider_mode="local_fallback",
+                )
+            return TeachingResponse(
+                answer="A database is an organized system for storing, searching, and updating digital information reliably.",
+                language=lang,
+                level=level,
+                analogy="Think of a database like a well-indexed library or digital filing cabinet where every record has a clear shelf and label.",
+                examples=["PostgreSQL stores user accounts, messages, and quiz scores in structured tables."],
+                warnings=warnings,
+                suggested_follow_up=["What is SQL?", "What is a primary key?"],
+                provider_mode="local_fallback",
+            )
+
+        if topic == "variable":
+            if lang == "am":
+                return TeachingResponse(
+                    answer="በፕሮግራሚንግ ውስጥ variable ማለት መረጃን (ለምሳሌ ስም ወይም ቁጥር) በስም ሰይመን የምናስቀምጥበት ቦታ ነው።",
+                    language=lang,
+                    level=level,
+                    analogy="Variable ልክ ከላይ ስም የተጻፈበት ሳጥን ነው፤ ውስጥ ያለውን ነገር መቀየር ወይም መጠቀም ይችላሉ።",
+                    examples=['`name = "Abebe"` ሲሉ `name` የሚባል variable `"Abebe"` የሚለውን ጽሑፍ ይይዛል።'],
+                    warnings=warnings,
+                    suggested_follow_up=["በPython ውስጥ loop ምንድን ነው?"],
+                    provider_mode="local_fallback",
+                )
+            return TeachingResponse(
+                answer="In programming, a variable is a named container in memory used to store a value that your program can read and update.",
+                language=lang,
+                level=level,
+                analogy="A variable is like a labeled storage box: the label stays the same, while what's inside can be checked or replaced.",
+                examples=['In Python: `score = 10` stores the number 10 inside the variable named `score`.'],
+                warnings=warnings,
+                suggested_follow_up=["What are data types in Python?", "What is a loop?"],
+                provider_mode="local_fallback",
+            )
+
+        # hardware_software
+        if lang == "am":
+            return TeachingResponse(
+                answer="Hardware ማለት በእጅ የሚነካው የኮምፒውተር አካል (እንደ ስክሪን፣ ኪቦርድ፣ CPU) ሲሆን Software ደግሞ ኮምፒውተሩ ምን ማድረግ እንዳለበት የሚነግሩ ፕሮግራሞች ናቸው።",
+                language=lang,
+                level=level,
+                analogy="Hardware እንደ ሰውነት፣ Software ደግሞ እንደ ሃሳብ ወይም መመሪያ ነው — ሁለቱም አብረው ካልሰሩ ኮምፒውተሩ አይሰራም።",
+                examples=["Keyboard እና Monitor hardware ናቸው፤ Browser እና Calculator ደግሞ software ናቸው።"],
+                warnings=warnings,
+                suggested_follow_up=["Operating system (OS) ምንድን ነው?"],
+                provider_mode="local_fallback",
+            )
+        return TeachingResponse(
+            answer="Hardware refers to the physical parts of a computer you can touch, while software refers to the programs and instructions that tell the hardware what to do.",
+            language=lang,
+            level=level,
+            analogy="Hardware is like a musical instrument (a guitar), and software is like the sheet music that tells the player what notes to play.",
+            examples=["Hardware: keyboard, screen, CPU, battery. Software: web browser, operating system, mobile apps."],
+            warnings=warnings,
+            suggested_follow_up=["What is an operating system?", "What does a CPU do?"],
+            provider_mode="local_fallback",
+        )
+
+
+class AITeachingEngine:
+    """Orchestrates the SRS 6.4 workflow with external LLM + graceful fallback."""
+
+    def __init__(self, primary_provider: Optional[AIProvider] = None, fallback_provider: Optional[AIProvider] = None) -> None:
+        self.fallback = fallback_provider or LocalEducationalProvider()
+        self.primary = primary_provider
+
+    def _resolve_primary(self) -> Optional[AIProvider]:
+        if self.primary is not None:
+            return self.primary
+        settings = get_settings()
+        if settings.effective_api_key:
+            return OpenAICompatibleProvider(
+                api_key=settings.effective_api_key,
+                base_url=settings.llm_base_url,
+                model=settings.llm_model,
+                timeout=settings.llm_timeout_seconds,
+            )
+        return None
+
+    async def teach(self, req: TeachingRequest) -> TeachingResponse:
+        primary = self._resolve_primary()
+        if primary is None:
+            return await self.fallback.generate(req)
+        try:
+            return await primary.generate(req)
+        except Exception as exc:
+            # Graceful degradation with transparent error notice (NFR-16, TC-12)
+            fallback_resp = await self.fallback.generate(req)
+            fallback_resp.provider_error = f"AI provider connection failed ({type(exc).__name__}). Showing offline educational response."
+            return fallback_resp
+
+
+teaching_engine = AITeachingEngine()
+

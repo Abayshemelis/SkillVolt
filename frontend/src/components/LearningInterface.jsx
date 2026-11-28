@@ -1,0 +1,940 @@
+import React, { useEffect, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  BookOpen,
+  History,
+  Image as ImageIcon,
+  Lightbulb,
+  Loader2,
+  LogIn,
+  LogOut,
+  Mic,
+  MicOff,
+  Plus,
+  Send,
+  Sparkles,
+  ThumbsDown,
+  ThumbsUp,
+  Trash2,
+  Volume2,
+  VolumeX,
+  X,
+  Zap,
+} from "lucide-react";
+import { api, setToken } from "../services/api";
+import { useSpeech } from "../hooks/useSpeech";
+
+export default function LearningInterface({
+  language,
+  onLanguageChange,
+  learningLevel,
+  onLearningLevelChange,
+  techTermMode,
+  onTechTermModeChange,
+  initialQuestion,
+  onClearInitialQuestion,
+  onBackHome,
+  onOpenTopics,
+  user,
+  onUserChange,
+}) {
+  const isAm = language === "am";
+  const [messages, setMessages] = useState([]);
+  const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [conversationId, setConversationId] = useState(null);
+  const [conversations, setConversations] = useState([]);
+  const [selectedImage, setSelectedImage] = useState(null);
+  const [imagePreview, setImagePreview] = useState("");
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authMode, setAuthMode] = useState("login");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authError, setAuthError] = useState("");
+  const [feedbackSent, setFeedbackSent] = useState({});
+
+  const fileInputRef = useRef(null);
+  const messagesEndRef = useRef(null);
+
+  const {
+    sttSupported,
+    isListening,
+    transcript,
+    speechError,
+    setSpeechError,
+    speakingId,
+    startListening,
+    stopListening,
+    speak,
+  } = useSpeech(language);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, loading]);
+
+  useEffect(() => {
+    if (user) {
+      api
+        .getConversations()
+        .then((res) => setConversations(res.conversations || []))
+        .catch(() => {});
+    } else {
+      setConversations([]);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (transcript) {
+      setInput(transcript);
+    }
+  }, [transcript]);
+
+  const sendQuestion = async (textToSend, action = "explain") => {
+    const cleanText = (textToSend ?? input).trim();
+    if (!cleanText && !selectedImage) {
+      setErrorMsg(
+        isAm
+          ? "እባክዎ መጀመሪያ ጥያቄዎን ይጻፉ ወይም ምስል ይምረጡ።"
+          : "Please enter a technology question or attach a screenshot first."
+      );
+      return;
+    }
+
+    setErrorMsg("");
+    setSpeechError("");
+
+    const userMessage = {
+      id: `user-${Date.now()}`,
+      sender: "user",
+      content: cleanText || (isAm ? "[የተላከ ስክሪንሾት]" : "[Uploaded screenshot]"),
+      imagePreview: imagePreview || null,
+      inputType: selectedImage ? "image" : "text",
+    };
+
+    const nextHistory = messages.map((m) => ({
+      sender: m.sender,
+      content: m.content,
+    }));
+
+    setMessages((prev) => [...prev, userMessage]);
+    if (!textToSend) {
+      setInput("");
+    }
+    setLoading(true);
+
+    try {
+      let res;
+      if (selectedImage) {
+        const formData = new FormData();
+        formData.append("image", selectedImage);
+        formData.append("question", cleanText);
+        formData.append("explanation_language", language);
+        formData.append("learning_level", learningLevel);
+        if (conversationId) {
+          formData.append("conversation_id", conversationId);
+        }
+        res = await api.analyzeImage(formData);
+        clearImage();
+      } else {
+        res = await api.chat({
+          message: cleanText,
+          explanation_language: language,
+          learning_level: learningLevel,
+          technical_term_mode: techTermMode,
+          action,
+          conversation_id: conversationId,
+          history: nextHistory,
+        });
+      }
+
+      if (res.conversation_id) {
+        setConversationId(res.conversation_id);
+        if (user) {
+          api
+            .getConversations()
+            .then((c) => setConversations(c.conversations || []))
+            .catch(() => {});
+        }
+      }
+
+      const aiMessage = {
+        id: res.message_id || `ai-${Date.now()}`,
+        sender: "assistant",
+        content: res.answer,
+        analogy: res.analogy,
+        examples: res.examples || [],
+        steps: res.steps || [],
+        warnings: res.warnings || [],
+        suggestedFollowUp: res.suggested_follow_up || [],
+        providerError: res.provider_error,
+      };
+      setMessages((prev) => [...prev, aiMessage]);
+    } catch (err) {
+      setErrorMsg(err.message || "Failed to reach SkillVolt AI service.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (initialQuestion) {
+      const q = initialQuestion;
+      onClearInitialQuestion();
+      sendQuestion(q);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialQuestion]);
+
+  const handleImageSelect = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      setErrorMsg(
+        isAm
+          ? "እባክዎ PNG, JPEG ወይም WebP ምስል ብቻ ይምረጡ።"
+          : "Unsupported file type. Please select a PNG, JPEG, or WebP image."
+      );
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setErrorMsg(
+        isAm
+          ? "የምስሉ መጠን ከ5 MB መብለጥ የለበትም።"
+          : "Image file is too large. Maximum allowed size is 5 MB."
+      );
+      return;
+    }
+    setErrorMsg("");
+    setSelectedImage(file);
+    setImagePreview(URL.createObjectURL(file));
+  };
+
+  const clearImage = () => {
+    setSelectedImage(null);
+    if (imagePreview) {
+      URL.revokeObjectURL(imagePreview);
+    }
+    setImagePreview("");
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  };
+
+  const handleNewChat = () => {
+    setMessages([]);
+    setConversationId(null);
+    setErrorMsg("");
+    clearImage();
+  };
+
+  const loadConversation = async (id) => {
+    try {
+      const data = await api.getConversation(id);
+      setConversationId(data.id);
+      const loaded = (data.messages || []).map((m) => {
+        let meta = {};
+        if (m.metadata_json) {
+          try {
+            meta = JSON.parse(m.metadata_json);
+          } catch {
+            meta = {};
+          }
+        }
+        return {
+          id: m.id,
+          sender: m.sender,
+          content: m.content,
+          analogy: meta.analogy,
+          examples: meta.examples || [],
+          steps: meta.steps || [],
+          suggestedFollowUp: meta.suggested_follow_up || [],
+        };
+      });
+      setMessages(loaded);
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  };
+
+  const handleDeleteConversation = async (id, e) => {
+    e.stopPropagation();
+    try {
+      await api.deleteConversation(id);
+      setConversations((prev) => prev.filter((c) => c.id !== id));
+      if (conversationId === id) {
+        handleNewChat();
+      }
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  };
+
+  const handleAuthSubmit = async (e) => {
+    e.preventDefault();
+    setAuthError("");
+    try {
+      const res =
+        authMode === "register"
+          ? await api.register(authEmail, authPassword)
+          : await api.login(authEmail, authPassword);
+      setToken(res.access_token);
+      const me = await api.getMe();
+      onUserChange(me);
+      setShowAuthModal(false);
+      setAuthEmail("");
+      setAuthPassword("");
+    } catch (err) {
+      setAuthError(err.message);
+    }
+  };
+
+  const handleLogout = () => {
+    setToken(null);
+    onUserChange(null);
+    handleNewChat();
+  };
+
+  const handleFeedback = async (messageId, rating) => {
+    try {
+      await api.submitFeedback({ message_id: messageId, rating });
+      setFeedbackSent((prev) => ({ ...prev, [messageId]: rating }));
+    } catch {
+      // Non-blocking feedback
+    }
+  };
+
+  return (
+    <div className="h-screen flex bg-slate-50 overflow-hidden">
+      {/* Sidebar */}
+      <aside className="hidden md:flex md:w-72 flex-col bg-white border-r border-slate-200">
+        <div className="p-4 border-b border-slate-200 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={onBackHome}
+            className="flex items-center gap-2 text-slate-900 font-bold hover:text-emerald-700 transition"
+          >
+            <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center">
+              <Zap className="w-4 h-4" />
+            </div>
+            <span>SkillVolt</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleNewChat}
+            className="p-2 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition"
+            title={isAm ? "አዲስ ውይይት" : "New Chat"}
+          >
+            <Plus className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-3 space-y-1">
+          <button
+            type="button"
+            onClick={onOpenTopics}
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
+          >
+            <BookOpen className="w-4 h-4 text-emerald-600" />
+            {isAm ? "ርዕሶች እና ፈተናዎች" : "Topics & Quizzes"}
+          </button>
+          <button
+            type="button"
+            onClick={onBackHome}
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
+          >
+            <ArrowLeft className="w-4 h-4 text-slate-500" />
+            {isAm ? "ዋና ገጽ" : "Back to Home"}
+          </button>
+        </div>
+
+        <div className="px-4 pt-3 pb-2 text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+          <History className="w-3.5 h-3.5" />
+          {isAm ? "የውይይት ታሪክ" : "Conversation History"}
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-3 space-y-1">
+          {!user ? (
+            <p className="text-xs text-slate-500 px-2 py-3 leading-relaxed">
+              {isAm
+                ? "ውይይቶችዎን ለማስቀመጥ በመለያ ይግቡ (አማራጭ)።"
+                : "Sign in (optional) to save your learning sessions across visits."}
+            </p>
+          ) : conversations.length === 0 ? (
+            <p className="text-xs text-slate-500 px-2 py-3">
+              {isAm ? "ገና የተቀመጠ ውይይት የለም።" : "No saved conversations yet."}
+            </p>
+          ) : (
+            conversations.map((c) => (
+              <div
+                key={c.id}
+                onClick={() => loadConversation(c.id)}
+                className={`group flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-sm cursor-pointer transition ${
+                  conversationId === c.id
+                    ? "bg-emerald-50 text-emerald-900 font-medium"
+                    : "text-slate-700 hover:bg-slate-100"
+                }`}
+              >
+                <span className="truncate">{c.title}</span>
+                <button
+                  type="button"
+                  onClick={(e) => handleDeleteConversation(c.id, e)}
+                  className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-600 p-1"
+                  title="Delete"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className="p-3 border-t border-slate-200">
+          {user ? (
+            <div className="flex items-center justify-between gap-2 px-2 py-1.5">
+              <span className="text-xs font-medium text-slate-700 truncate">
+                {user.email}
+              </span>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="text-xs text-slate-500 hover:text-rose-600 flex items-center gap-1"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                {isAm ? "ውጣ" : "Sign out"}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowAuthModal(true)}
+              className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-sm font-medium text-slate-700 transition"
+            >
+              <LogIn className="w-4 h-4 text-emerald-600" />
+              {isAm ? "ግባ / ተመዝገብ" : "Sign in / Register"}
+            </button>
+          )}
+        </div>
+      </aside>
+
+      {/* Main Learning Area */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Top Controls Bar */}
+        <header className="bg-white border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 md:hidden">
+            <button
+              type="button"
+              onClick={onBackHome}
+              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-700"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <span className="font-bold text-slate-900">SkillVolt</span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            {/* Language Selector (FR-04, FR-17) */}
+            <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
+              <span>{isAm ? "ቋንቋ:" : "Language:"}</span>
+              <select
+                value={language}
+                onChange={(e) => onLanguageChange(e.target.value)}
+                className="bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              >
+                <option value="en">English</option>
+                <option value="am">አማርኛ (Amharic)</option>
+              </select>
+            </label>
+
+            {/* Learning Level Selector (FR-38 to FR-41) */}
+            <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
+              <span>{isAm ? "ደረጃ:" : "Level:"}</span>
+              <select
+                value={learningLevel}
+                onChange={(e) => onLearningLevelChange(e.target.value)}
+                className="bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              >
+                <option value="beginner">{isAm ? "ጀማሪ (Beginner)" : "Beginner"}</option>
+                <option value="intermediate">{isAm ? "መካከለኛ (Intermediate)" : "Intermediate"}</option>
+                <option value="advanced">{isAm ? "ከፍተኛ (Advanced)" : "Advanced"}</option>
+              </select>
+            </label>
+
+            {/* Technical Term Mode (FR-21, FR-22) */}
+            <label className="hidden sm:flex items-center gap-1.5 text-xs font-medium text-slate-600">
+              <span>{isAm ? "ቃላት:" : "Terms:"}</span>
+              <select
+                value={techTermMode}
+                onChange={(e) => onTechTermModeChange(e.target.value)}
+                className="bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              >
+                <option value="mixed">{isAm ? "ቅይጥ (Mixed)" : "Mixed (Recommended)"}</option>
+                <option value="english">{isAm ? "እንግሊዝኛ" : "English Terms"}</option>
+                <option value="translated">{isAm ? "የተተረጎመ" : "Translated"}</option>
+              </select>
+            </label>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleNewChat}
+            className="md:hidden text-xs font-semibold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-lg"
+          >
+            {isAm ? "አዲስ" : "New Chat"}
+          </button>
+        </header>
+
+        {/* Messages Area */}
+        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 space-y-5">
+          {messages.length === 0 && (
+            <div className="max-w-2xl mx-auto text-center py-10">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto mb-4">
+                <Sparkles className="w-6 h-6" />
+              </div>
+              <h2 className="text-xl font-bold text-slate-900">
+                {isAm
+                  ? "ዛሬ ምን የቴክኖሎጂ ርዕስ እንማር?"
+                  : "What technology topic would you like to understand today?"}
+              </h2>
+              <p className="mt-2 text-sm text-slate-600">
+                {isAm
+                  ? "ጥያቄዎን በጽሑፍ ይጻፉ፣ በማይክሮፎን ይናገሩ ወይም ስክሪንሾት ይላኩ።"
+                  : "Type a question, use your microphone, or upload a screenshot of an error or app."}
+              </p>
+              <div className="mt-6 flex flex-wrap justify-center gap-2">
+                {(isAm
+                  ? [
+                      "IP address ምንድን ነው?",
+                      "Firewall ምንድን ነው?",
+                      "API ምንድን ነው?",
+                      "በሃርድዌር እና በሶፍትዌር መካከል ያለው ልዩነት ምንድን ነው?",
+                    ]
+                  : [
+                      "What is an IP address?",
+                      "What is a firewall?",
+                      "What is an API in simple terms?",
+                      "What is the difference between hardware and software?",
+                    ]
+                ).map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => sendQuestion(q)}
+                    className="text-xs sm:text-sm px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/50 text-slate-700 transition"
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {messages.map((msg) => (
+            <div
+              key={msg.id}
+              className={`max-w-3xl mx-auto flex ${
+                msg.sender === "user" ? "justify-end" : "justify-start"
+              }`}
+            >
+              {msg.sender === "user" ? (
+                <div className="bg-emerald-600 text-white rounded-2xl rounded-br-sm px-4 py-3 max-w-[85%] shadow-xs">
+                  {msg.imagePreview && (
+                    <img
+                      src={msg.imagePreview}
+                      alt="Uploaded screenshot"
+                      className="max-h-48 rounded-lg mb-2 border border-emerald-400/40"
+                    />
+                  )}
+                  <p className="text-sm sm:text-base whitespace-pre-wrap">
+                    {msg.content}
+                  </p>
+                </div>
+              ) : (
+                <div className="bg-white border border-slate-200 rounded-2xl rounded-bl-sm p-4 sm:p-5 max-w-[92%] shadow-xs space-y-3.5">
+                  {msg.providerError && (
+                    <div className="flex items-start gap-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                      <span>{msg.providerError}</span>
+                    </div>
+                  )}
+
+                  <p className="text-sm sm:text-base text-slate-800 leading-relaxed whitespace-pre-wrap">
+                    {msg.content}
+                  </p>
+
+                  {msg.analogy && (
+                    <div className="bg-amber-50/80 border border-amber-200/80 rounded-xl p-3 text-sm text-amber-950 flex items-start gap-2.5">
+                      <Lightbulb className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-semibold block text-xs uppercase tracking-wide text-amber-700 mb-0.5">
+                          {isAm ? "ቀላል ምሳሌ (Analogy)" : "Real-World Analogy"}
+                        </span>
+                        {msg.analogy}
+                      </div>
+                    </div>
+                  )}
+
+                  {msg.examples?.length > 0 && (
+                    <div className="bg-slate-50 rounded-xl p-3 border border-slate-200/80">
+                      <span className="font-semibold block text-xs uppercase tracking-wide text-slate-500 mb-1.5">
+                        {isAm ? "ተግባራዊ ምሳሌዎች" : "Practical Examples"}
+                      </span>
+                      <ul className="list-disc list-inside space-y-1 text-sm text-slate-700">
+                        {msg.examples.map((ex, idx) => (
+                          <li key={idx}>{ex}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {msg.steps?.length > 0 && (
+                    <div className="bg-emerald-50/60 rounded-xl p-3 border border-emerald-200/70">
+                      <span className="font-semibold block text-xs uppercase tracking-wide text-emerald-700 mb-1.5">
+                        {isAm ? "ደረጃ በደረጃ መመሪያ" : "Step-by-Step Guidance"}
+                      </span>
+                      <ol className="list-decimal list-inside space-y-1 text-sm text-slate-800">
+                        {msg.steps.map((step, idx) => (
+                          <li key={idx}>{step}</li>
+                        ))}
+                      </ol>
+                    </div>
+                  )}
+
+                  {msg.warnings?.length > 0 && (
+                    <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-sm text-rose-900 flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                      <div className="space-y-1">
+                        {msg.warnings.map((w, idx) => (
+                          <p key={idx}>{w}</p>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Action Controls: Audio Playback, Simplify, More Detail, Feedback */}
+                  <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => speak(msg.id, msg.content)}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+                      >
+                        {speakingId === msg.id ? (
+                          <>
+                            <VolumeX className="w-3.5 h-3.5 text-rose-600" />
+                            {isAm ? "አቁም" : "Stop Audio"}
+                          </>
+                        ) : (
+                          <>
+                            <Volume2 className="w-3.5 h-3.5 text-emerald-600" />
+                            {isAm ? "በድምጽ ስማ" : "Play Audio"}
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={() =>
+                          sendQuestion(
+                            isAm
+                              ? "ይህንን በበለጠ ቀላል አማርኛ አብራራልኝ"
+                              : "Please explain that even more simply",
+                            "simplify"
+                          )
+                        }
+                        className="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 transition"
+                      >
+                        {isAm ? "በቀላሉ አብራራ" : "Explain Simpler"}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={() =>
+                          sendQuestion(
+                            isAm
+                              ? "ስለዚህ ርዕስ ተጨማሪ ዝርዝር ስጠኝ"
+                              : "Give me more technical detail on this",
+                            "elaborate"
+                          )
+                        }
+                        className="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+                      >
+                        {isAm ? "ተጨማሪ ዝርዝር" : "More Detail"}
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleFeedback(msg.id, "helpful")}
+                        className={`p-1.5 rounded-lg transition ${
+                          feedbackSent[msg.id] === "helpful"
+                            ? "bg-emerald-100 text-emerald-700"
+                            : "text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                        }`}
+                        title="Helpful"
+                      >
+                        <ThumbsUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleFeedback(msg.id, "not_helpful")}
+                        className={`p-1.5 rounded-lg transition ${
+                          feedbackSent[msg.id] === "not_helpful"
+                            ? "bg-rose-100 text-rose-700"
+                            : "text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                        }`}
+                        title="Not helpful"
+                      >
+                        <ThumbsDown className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Suggested Follow-up Questions */}
+                  {msg.suggestedFollowUp?.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {msg.suggestedFollowUp.map((fq, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          disabled={loading}
+                          onClick={() => sendQuestion(fq)}
+                          className="text-xs px-3 py-1.5 rounded-full bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-slate-700 transition text-left"
+                        >
+                          {fq}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          ))}
+
+          {loading && (
+            <div className="max-w-3xl mx-auto flex justify-start">
+              <div className="bg-white border border-slate-200 rounded-2xl px-4 py-3 flex items-center gap-2 text-sm text-slate-600 shadow-xs">
+                <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
+                {isAm ? "SkillVolt መልስ እያዘጋጀ ነው..." : "SkillVolt is preparing your explanation..."}
+              </div>
+            </div>
+          )}
+          <div ref={messagesEndRef} />
+        </div>
+
+        {/* Error / Speech Notice */}
+        {(errorMsg || speechError) && (
+          <div className="max-w-3xl w-full mx-auto px-4 pb-2">
+            <div className="flex items-center justify-between gap-2 bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm px-3.5 py-2.5 rounded-xl">
+              <span>{errorMsg || speechError}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg("");
+                  setSpeechError("");
+                }}
+                className="text-rose-500 hover:text-rose-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Input Composer */}
+        <footer className="bg-white border-t border-slate-200 px-4 py-3">
+          <div className="max-w-3xl mx-auto">
+            {imagePreview && (
+              <div className="mb-2.5 inline-flex items-center gap-2 bg-slate-100 p-2 rounded-xl border border-slate-200">
+                <img
+                  src={imagePreview}
+                  alt="Preview"
+                  className="w-12 h-12 object-cover rounded-lg"
+                />
+                <span className="text-xs text-slate-700 max-w-[180px] truncate">
+                  {selectedImage?.name}
+                </span>
+                <button
+                  type="button"
+                  onClick={clearImage}
+                  className="p-1 text-slate-500 hover:text-rose-600"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                sendQuestion();
+              }}
+              className="flex items-end gap-2"
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={handleImageSelect}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="p-2.5 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-600 transition shrink-0"
+                title={isAm ? "ስክሪንሾት ላክ" : "Upload screenshot"}
+              >
+                <ImageIcon className="w-5 h-5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  isListening
+                    ? stopListening()
+                    : startListening((spoken) => sendQuestion(spoken))
+                }
+                className={`p-2.5 rounded-xl border transition shrink-0 ${
+                  isListening
+                    ? "bg-rose-600 border-rose-600 text-white animate-pulse"
+                    : sttSupported
+                      ? "border-slate-200 hover:bg-slate-100 text-slate-600"
+                      : "border-slate-200 text-slate-400"
+                }`}
+                title={
+                  isListening
+                    ? "Stop recording"
+                    : isAm
+                      ? "በድምጽ ጠይቅ"
+                      : "Ask by voice"
+                }
+              >
+                {isListening ? (
+                  <MicOff className="w-5 h-5" />
+                ) : (
+                  <Mic className="w-5 h-5" />
+                )}
+              </button>
+
+              <textarea
+                rows={1}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    sendQuestion();
+                  }
+                }}
+                placeholder={
+                  isListening
+                    ? isAm
+                      ? "እያዳመጥኩ ነው... ይናገሩ"
+                      : "Listening... speak your question"
+                    : isAm
+                      ? "የቴክኖሎጂ ጥያቄዎን እዚህ ይጻፉ..."
+                      : "Ask any technology question..."
+                }
+                className="flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3.5 py-2.5 text-sm sm:text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="p-2.5 sm:px-4 sm:py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-medium flex items-center gap-1.5 transition shrink-0"
+              >
+                <Send className="w-4 h-4" />
+                <span className="hidden sm:inline text-sm">
+                  {isAm ? "ላክ" : "Send"}
+                </span>
+              </button>
+            </form>
+          </div>
+        </footer>
+      </div>
+
+      {/* Optional Sign-In / Register Modal */}
+      {showAuthModal && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-200">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-bold text-lg text-slate-900">
+                {authMode === "login"
+                  ? isAm
+                    ? "ወደ SkillVolt ይግቡ"
+                    : "Sign in to SkillVolt"
+                  : isAm
+                    ? "አዲስ መለያ ይፍጠሩ"
+                    : "Create SkillVolt Account"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowAuthModal(false)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {authError && (
+              <div className="mb-3 p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs">
+                {authError}
+              </div>
+            )}
+
+            <form onSubmit={handleAuthSubmit} className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Email
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Password
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <button
+                type="submit"
+                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 rounded-xl text-sm transition"
+              >
+                {authMode === "login" ? "Sign in" : "Create Account"}
+              </button>
+            </form>
+
+            <button
+              type="button"
+              onClick={() =>
+                setAuthMode(authMode === "login" ? "register" : "login")
+              }
+              className="mt-4 w-full text-center text-xs text-emerald-700 hover:underline"
+            >
+              {authMode === "login"
+                ? "Need an account? Register here"
+                : "Already have an account? Sign in"}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
