@@ -104,3 +104,8 @@ class ProgressUpdateRequest(BaseModel):
 class QuizAttemptRequest(BaseModel):
     submitted_answer: str = Field(..., min_length=1, max_length=255)
 
+
+class TTSRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=4000)
+    language: str = Field(default="en", max_length=20)
+

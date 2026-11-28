@@ -303,6 +303,51 @@ def transcribe_uploaded_audio(
     return _asr_engine.transcribe_wav_bytes(wav_bytes, language_code)
 
 
+_TTS_VOICE_MAP = {
+    "am": "am-ET-MekdesNeural",
+    "en": "en-US-AriaNeural",
+}
+
+
+async def synthesize_speech(text: str, language_code: str = "en") -> bytes:
+    """Synthesize MP3 speech audio using edge-tts (supports Amharic and English)."""
+    clean_text = text.strip()
+    if not clean_text:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Text for speech synthesis cannot be empty.",
+        )
+    try:
+        import edge_tts
+    except ImportError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Server TTS dependency (edge-tts) is not installed.",
+        ) from exc
+
+    voice = _TTS_VOICE_MAP.get(language_code.lower(), _TTS_VOICE_MAP["en"])
+    communicate = edge_tts.Communicate(clean_text[:3500], voice=voice)
+    buf = io.BytesIO()
+    try:
+        async for chunk in communicate.stream():
+            if chunk.get("type") == "audio":
+                buf.write(chunk["data"])
+    except Exception as exc:
+        logger.warning("edge-tts synthesis failed: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Could not generate audio right now. Please read the text explanation.",
+        ) from exc
+
+    audio_bytes = buf.getvalue()
+    if not audio_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Generated audio stream was empty.",
+        )
+    return audio_bytes
+
+
 def get_speech_capabilities(language_code: str) -> Dict[str, Any]:
     """Return speech capability metadata for the requested language."""
     lang = get_language(language_code)

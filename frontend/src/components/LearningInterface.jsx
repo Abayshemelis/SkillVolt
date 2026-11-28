@@ -759,7 +759,13 @@ export default function LearningInterface({
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => speak(msg.id, msg.content)}
+                        onClick={() => {
+                          const parts = [msg.content];
+                          if (msg.analogy) parts.push(msg.analogy);
+                          if (msg.examples?.length) parts.push(...msg.examples);
+                          if (msg.steps?.length) parts.push(...msg.steps);
+                          speak(msg.id, parts.join(". "));
+                        }}
                         className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
                       >
                         {speakingId === msg.id ? (

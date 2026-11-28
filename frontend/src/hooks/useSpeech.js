@@ -61,6 +61,8 @@ export function useSpeech(languageCode) {
   const mediaStreamRef = useRef(null);
   const chunksRef = useRef([]);
   const onAudioReadyRef = useRef(null);
+  const audioRef = useRef(null);
+  const audioUrlRef = useRef(null);
 
   const SpeechRecognitionAPI =
     typeof window !== "undefined"
@@ -329,49 +331,102 @@ export function useSpeech(languageCode) {
     setIsListening(false);
   }, [useServerAsr]);
 
-  const speak = useCallback(
-    (id, text) => {
-      if (!ttsSupported) {
+  const stopAudio = useCallback(() => {
+    if (ttsSupported) {
+      window.speechSynthesis.cancel();
+    }
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+      audioRef.current = null;
+    }
+    if (audioUrlRef.current) {
+      URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+    }
+    setSpeakingId(null);
+  }, [ttsSupported]);
+
+  const playServerTts = useCallback(
+    async (id, text) => {
+      try {
+        setSpeakingId(id);
+        const res = await fetch("/api/v1/assistant/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text, language: languageCode }),
+        });
+        if (!res.ok) {
+          throw new Error("TTS request failed");
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        audioUrlRef.current = url;
+        const audio = new Audio(url);
+        audioRef.current = audio;
+        audio.onended = () => stopAudio();
+        audio.onerror = () => {
+          stopAudio();
+          setSpeechError(
+            languageCode === "am"
+              ? "የድምጽ ማጫወት አልተሳካም። እባክዎ ማብራሪያውን በጽሑፍ ያንብቡ።"
+              : "Audio playback failed. Please read the text explanation."
+          );
+        };
+        await audio.play();
+      } catch {
+        stopAudio();
         setSpeechError(
           languageCode === "am"
-            ? "የድምጽ ማጫወት በዚህ አሳሽ አይደገፍም።"
-            : "Audio playback is not supported in this browser."
+            ? "የድምጽ ማጫወት አልተሳካም። እባክዎ ማብራሪያውን በጽሑፍ ያንብቡ።"
+            : "Audio playback is unavailable right now. Please read the text explanation."
         );
-        return;
       }
+    },
+    [languageCode, stopAudio]
+  );
+
+  const speak = useCallback(
+    (id, text) => {
       if (speakingId === id) {
-        window.speechSynthesis.cancel();
-        setSpeakingId(null);
+        stopAudio();
         return;
       }
-      window.speechSynthesis.cancel();
+      stopAudio();
+      setSpeechError("");
+
+      const voices = ttsSupported ? window.speechSynthesis.getVoices() : [];
+      const preferred = ttsSupported ? findBestVoice(languageCode) : null;
+      const canUseBrowserTts =
+        ttsSupported &&
+        voices.length > 0 &&
+        (languageCode !== "am" || Boolean(preferred));
+
+      if (!canUseBrowserTts) {
+        playServerTts(id, text);
+        return;
+      }
+
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = LOCALE_MAP[languageCode] || "en-US";
       utterance.rate = languageCode === "am" ? 0.9 : 0.96;
-
-      const preferred = findBestVoice(languageCode);
       if (preferred) {
         utterance.voice = preferred;
         utterance.lang = preferred.lang || utterance.lang;
-      } else if (languageCode === "am") {
-        setSpeechError(
-          "በዚህ መሣሪያ ላይ ግልጽ የአማርኛ ድምጽ አልተገኘም። ጽሑፉን ያንብቡ፤ ድምጽ ውጤቱ ደካማ ሊሆን ይችላል።"
-        );
       }
 
       utterance.onend = () => setSpeakingId(null);
       utterance.onerror = () => {
         setSpeakingId(null);
-        if (languageCode === "am") {
-          setSpeechError(
-            "የአማርኛ ድምጽ ማጫወት አልተሳካም። እባክዎ ማብራሪያውን በጽሑፍ ያንብቡ።"
-          );
-        }
+        playServerTts(id, text);
       };
       setSpeakingId(id);
-      window.speechSynthesis.speak(utterance);
+      setTimeout(() => {
+        window.speechSynthesis.resume?.();
+        window.speechSynthesis.speak(utterance);
+      }, 40);
     },
-    [languageCode, speakingId, ttsSupported]
+    [languageCode, playServerTts, speakingId, stopAudio, ttsSupported]
   );
 
   return {

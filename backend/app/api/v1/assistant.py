@@ -2,7 +2,7 @@
 
 import json
 from typing import Optional
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.api.v1.deps import get_optional_user
@@ -10,11 +10,12 @@ from app.core.config import get_settings
 from app.core.security import enforce_rate_limit, validate_image_bytes
 from app.db.database import get_db
 from app.db.models import Conversation, FeedbackRecord, Message, User
-from app.schemas import AIResponseSchema, ChatRequest, FeedbackRequest
+from app.schemas import AIResponseSchema, ChatRequest, FeedbackRequest, TTSRequest
 from app.services.ai_engine import TeachingRequest, teaching_engine
 from app.services.speech_service import (
     get_speech_capabilities,
     server_asr_supports,
+    synthesize_speech,
     transcribe_uploaded_audio,
     validate_audio_upload,
 )
@@ -218,4 +219,10 @@ def submit_feedback(payload: FeedbackRequest, db: Session = Depends(get_db)):
     db.add(record)
     db.commit()
     return {"status": "recorded", "id": record.id}
+
+
+@router.post("/tts", dependencies=[Depends(enforce_rate_limit)])
+async def text_to_speech(payload: TTSRequest):
+    audio_bytes = await synthesize_speech(payload.text, payload.language)
+    return Response(content=audio_bytes, media_type="audio/mpeg")
 
