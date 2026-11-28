@@ -157,6 +157,21 @@ def test_tc12_disconnected_ai_provider_handled_gracefully(client: TestClient):
     assert "firewall" in data["answer"].lower()
 
 
+def test_fr15_off_topic_scope_enforcement(client: TestClient):
+    res = client.post(
+        "/api/v1/assistant/chat",
+        json={
+            "message": "How do I cook pasta for dinner?",
+            "explanation_language": "en",
+            "learning_level": "beginner",
+        },
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert "technology" in data["answer"].lower()
+    assert len(data["suggested_follow_up"]) >= 1
+
+
 def test_auth_preferences_conversations_and_learning(client: TestClient):
     reg = client.post(
         "/api/v1/auth/register",
