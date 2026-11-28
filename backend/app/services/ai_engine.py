@@ -198,11 +198,17 @@ class OpenAICompatibleProvider(AIProvider):
         }
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             for attempt in range(2):
-                response = await client.post(
-                    f"{self.base_url}/chat/completions",
-                    headers=headers,
-                    json=payload,
-                )
+                try:
+                    response = await client.post(
+                        f"{self.base_url}/chat/completions",
+                        headers=headers,
+                        json=payload,
+                    )
+                except httpx.TimeoutException:
+                    if attempt == 0:
+                        await asyncio.sleep(1.0)
+                        continue
+                    raise
                 if response.status_code in {429, 502, 503} and attempt == 0:
                     await asyncio.sleep(1.5)
                     continue
