@@ -86,6 +86,7 @@ export default function App() {
         onTechTermModeChange={setTechTermMode}
         initialQuestion={initialQuestion}
         onClearInitialQuestion={() => setInitialQuestion("")}
+        languages={languages}
         resumeConversationId={resumeConversationId}
         onClearResumeConversation={() => setResumeConversationId(null)}
         onBackHome={() => setView("landing")}

@@ -48,7 +48,11 @@ def test_health_and_languages(client: TestClient):
     codes = {item["code"]: item for item in langs.json()["languages"]}
     assert codes["en"]["is_active"] is True
     assert codes["am"]["is_active"] is True
-    assert codes["om"]["is_active"] is False  # Planned Ethiopian language foundation
+    assert codes["om"]["is_active"] is True
+    assert codes["ti"]["is_active"] is True
+    assert codes["so"]["is_active"] is True
+    assert codes["sid"]["is_active"] is True
+    assert codes["om"]["voice_supported"] is False
 
 
 def test_tc02_english_question(client: TestClient):

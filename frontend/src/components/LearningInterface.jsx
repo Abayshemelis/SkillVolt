@@ -36,6 +36,7 @@ export default function LearningInterface({
   onTechTermModeChange,
   initialQuestion,
   onClearInitialQuestion,
+  languages = [],
   resumeConversationId,
   onClearResumeConversation,
   onBackHome,
@@ -584,8 +585,23 @@ export default function LearningInterface({
                 onChange={(e) => onLanguageChange(e.target.value)}
                 className="bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
-                <option value="en">English</option>
-                <option value="am">አማርኛ (Amharic)</option>
+                {(languages.length > 0
+                  ? languages.filter((l) => l.is_active)
+                  : [
+                      { code: "en", name: "English", native_name: "English" },
+                      { code: "am", name: "Amharic", native_name: "አማርኛ" },
+                      { code: "om", name: "Afaan Oromo", native_name: "Afaan Oromoo" },
+                      { code: "ti", name: "Tigrinya", native_name: "ትግርኛ" },
+                      { code: "so", name: "Somali", native_name: "Soomaali" },
+                      { code: "sid", name: "Sidama", native_name: "Sidaamu Afoo" },
+                    ]
+                ).map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.native_name === l.name
+                      ? l.name
+                      : `${l.native_name} (${l.name})`}
+                  </option>
+                ))}
               </select>
             </label>
 
