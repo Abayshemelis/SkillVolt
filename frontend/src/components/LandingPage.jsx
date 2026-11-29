@@ -72,30 +72,30 @@ export default function LandingPage({
           </div>
 
           <div className="flex items-center gap-3">
-            <div className="flex items-center bg-slate-100 rounded-lg p-1 text-sm">
-              <button
-                type="button"
-                onClick={() => onLanguageChange("en")}
-                className={`px-3 py-1 rounded-md font-medium transition ${
-                  language === "en"
-                    ? "bg-white text-slate-900 shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                English
-              </button>
-              <button
-                type="button"
-                onClick={() => onLanguageChange("am")}
-                className={`px-3 py-1 rounded-md font-medium transition ${
-                  language === "am"
-                    ? "bg-white text-slate-900 shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                አማርኛ
-              </button>
-            </div>
+            <select
+              aria-label="Select explanation language"
+              value={language}
+              onChange={(e) => onLanguageChange(e.target.value)}
+              className="bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            >
+              {(languages.length > 0
+                ? languages.filter((l) => l.is_active)
+                : [
+                    { code: "en", name: "English", native_name: "English" },
+                    { code: "am", name: "Amharic", native_name: "አማርኛ" },
+                    { code: "om", name: "Afaan Oromo", native_name: "Afaan Oromoo" },
+                    { code: "ti", name: "Tigrinya", native_name: "ትግርኛ" },
+                    { code: "so", name: "Somali", native_name: "Soomaali" },
+                    { code: "sid", name: "Sidama", native_name: "Sidaamu Afoo" },
+                  ]
+              ).map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.native_name === l.name
+                    ? l.name
+                    : `${l.native_name} (${l.name})`}
+                </option>
+              ))}
+            </select>
             <button
               type="button"
               onClick={onOpenTopics}

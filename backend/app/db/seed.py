@@ -22,8 +22,9 @@ def seed_languages(db: Session) -> None:
                 )
             )
         else:
-            # Keep admin-managed is_active; refresh display name from registry
             row.name = cfg.name
+            if cfg.is_active and not row.is_active:
+                row.is_active = True
     db.commit()
 
 
