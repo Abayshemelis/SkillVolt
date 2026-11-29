@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { api, setToken } from "../services/api";
 import { useSpeech } from "../hooks/useSpeech";
+import { getTranslations } from "../i18n/translations";
 
 export default function LearningInterface({
   language,
@@ -47,6 +48,7 @@ export default function LearningInterface({
   onUserChange,
 }) {
   const isAm = language === "am";
+  const t = getTranslations(language);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
@@ -579,7 +581,7 @@ export default function LearningInterface({
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             {/* Language Selector (FR-04, FR-17) */}
             <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
-              <span>{isAm ? "ቋንቋ:" : "Language:"}</span>
+              <span>{t.languageLabel}</span>
               <select
                 value={language}
                 onChange={(e) => onLanguageChange(e.target.value)}
@@ -651,30 +653,13 @@ export default function LearningInterface({
                 <Sparkles className="w-6 h-6" />
               </div>
               <h2 className="text-xl font-bold text-slate-900">
-                {isAm
-                  ? "ዛሬ ምን የቴክኖሎጂ ርዕስ እንማር?"
-                  : "What technology topic would you like to understand today?"}
+                {t.emptyTitle}
               </h2>
               <p className="mt-2 text-sm text-slate-600">
-                {isAm
-                  ? "ጥያቄዎን በጽሑፍ ይጻፉ፣ በማይክሮፎን ይናገሩ ወይም ስክሪንሾት ይላኩ።"
-                  : "Type a question, use your microphone, or upload a screenshot of an error or app."}
+                {t.emptySubtitle}
               </p>
               <div className="mt-6 flex flex-wrap justify-center gap-2">
-                {(isAm
-                  ? [
-                      "IP address ምንድን ነው?",
-                      "Firewall ምንድን ነው?",
-                      "API ምንድን ነው?",
-                      "በሃርድዌር እና በሶፍትዌር መካከል ያለው ልዩነት ምንድን ነው?",
-                    ]
-                  : [
-                      "What is an IP address?",
-                      "What is a firewall?",
-                      "What is an API in simple terms?",
-                      "What is the difference between hardware and software?",
-                    ]
-                ).map((q) => (
+                {t.starterQuestions.map((q) => (
                   <button
                     key={q}
                     type="button"
@@ -787,12 +772,12 @@ export default function LearningInterface({
                         {speakingId === msg.id ? (
                           <>
                             <VolumeX className="w-3.5 h-3.5 text-rose-600" />
-                            {isAm ? "አቁም" : "Stop Audio"}
+                            {t.stopAudio}
                           </>
                         ) : (
                           <>
                             <Volume2 className="w-3.5 h-3.5 text-emerald-600" />
-                            {isAm ? "በድምጽ ስማ" : "Play Audio"}
+                            {t.playAudio}
                           </>
                         )}
                       </button>
@@ -804,13 +789,13 @@ export default function LearningInterface({
                           sendQuestion(
                             isAm
                               ? "ይህንን በበለጠ ቀላል አማርኛ አብራራልኝ"
-                              : "Please explain that even more simply",
+                              : `Please explain that even more simply in ${language}`,
                             "simplify"
                           )
                         }
                         className="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 transition"
                       >
-                        {isAm ? "በቀላሉ አብራራ" : "Explain Simpler"}
+                        {t.explainSimpler}
                       </button>
 
                       <button
@@ -820,13 +805,13 @@ export default function LearningInterface({
                           sendQuestion(
                             isAm
                               ? "ስለዚህ ርዕስ ተጨማሪ ዝርዝር ስጠኝ"
-                              : "Give me more technical detail on this",
+                              : `Give me more technical detail on this in ${language}`,
                             "elaborate"
                           )
                         }
                         className="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
                       >
-                        {isAm ? "ተጨማሪ ዝርዝር" : "More Detail"}
+                        {t.moreDetail}
                       </button>
                     </div>
 
@@ -1093,9 +1078,7 @@ export default function LearningInterface({
                         : isAm
                           ? "እያዳመጥኩ ነው... ይናገሩ"
                           : "Listening... speak your question"
-                      : isAm
-                        ? "የቴክኖሎጂ ጥያቄዎን እዚህ ይጻፉ..."
-                        : "Ask any technology question..."
+                      : t.placeholder
                 }
                 className="flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3.5 py-2.5 text-sm sm:text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
@@ -1107,7 +1090,7 @@ export default function LearningInterface({
               >
                 <Send className="w-4 h-4" />
                 <span className="hidden sm:inline text-sm">
-                  {isAm ? "ላክ" : "Send"}
+                  {t.send}
                 </span>
               </button>
             </form>

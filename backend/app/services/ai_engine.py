@@ -162,15 +162,35 @@ def _parse_llm_json(raw_text: str, req: TeachingRequest, provider_mode: str) -> 
 
 
 def _default_follow_ups(language: str) -> List[str]:
-    if language == "am":
-        return [
+    follow_ups = {
+        "am": [
             "ይህንን በቀላል ምሳሌ ታብራራልኛለህ?",
             "ይህ በእለት ተእለት ህይወት እንዴት ይጠቅማል?",
-        ]
-    return [
-        "Can you explain this even more simply?",
-        "Can you show a real-world example?",
-    ]
+        ],
+        "om": [
+            "Fakkeenya salphaadhaan naaf ibsitaa?",
+            "Kun jireenya guyyaa guyyaa keessatti akkamitti fayyada?",
+        ],
+        "ti": [
+            "ብቀሊል ኣብነት ከተብርሃለይ ትኽእል ዶ?",
+            "እዚ ኣብ መዓልታዊ ህይወት ከመይ ይጠቅም?",
+        ],
+        "so": [
+            "Ma igu sharxi kartaa tusaale fudud?",
+            "Sidee buu tani u caawisaa nolol maalmeedka?",
+        ],
+        "sid": [
+            "Shota labbishshunni xawisattoe?",
+            "Kuni barru heeshsho giddo hiittoonni kaa'lanno?",
+        ],
+    }
+    return follow_ups.get(
+        language,
+        [
+            "Can you explain this even more simply?",
+            "Can you show a real-world example?",
+        ],
+    )
 
 
 class OpenAICompatibleProvider(AIProvider):

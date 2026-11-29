@@ -1,4 +1,5 @@
 import React from "react";
+import { getTranslations } from "../i18n/translations";
 import {
   ArrowRight,
   BookOpen,
@@ -51,6 +52,7 @@ export default function LandingPage({
   user,
 }) {
   const isAm = language === "am";
+  const t = getTranslations(language);
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-amber-50/70 via-white to-slate-50">
@@ -102,7 +104,7 @@ export default function LandingPage({
               className="hidden sm:inline-flex items-center gap-1.5 text-sm font-medium text-slate-700 hover:text-emerald-700 px-3 py-1.5"
             >
               <BookOpen className="w-4 h-4" />
-              {isAm ? "ርዕሶች እና ፈተናዎች" : "Topics & Quizzes"}
+              {t.topicsQuizzes}
             </button>
             {user && (
               <button
@@ -111,7 +113,7 @@ export default function LandingPage({
                 className="hidden sm:inline-flex items-center gap-1.5 text-sm font-medium text-slate-700 hover:text-emerald-700 px-3 py-1.5"
               >
                 <LayoutDashboard className="w-4 h-4" />
-                {isAm ? "ዳሽቦርድ" : "Dashboard"}
+                {t.dashboard}
               </button>
             )}
             {user?.role === "admin" && (
@@ -129,7 +131,7 @@ export default function LandingPage({
               onClick={() => onStartLearning()}
               className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold px-4 py-2 rounded-xl shadow-xs transition"
             >
-              {isAm ? "መማር ጀምር" : "Start Learning"}
+              {t.startLearning}
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
@@ -141,21 +143,15 @@ export default function LandingPage({
         <div className="text-center max-w-3xl mx-auto">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-100/80 text-amber-900 text-xs sm:text-sm font-medium mb-6 border border-amber-200/80">
             <Sparkles className="w-4 h-4 text-amber-600" />
-            {isAm
-              ? "ቴክኖሎጂ በራስዎ ቋንቋ ይናገር"
-              : "SkillVolt: Technology should speak your language"}
+            {t.badge}
           </div>
 
           <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-slate-900 leading-tight">
-            {isAm
-              ? "ቴክኖሎጂን በቀላል አማርኛ እና በእንግሊዝኛ ይማሩ"
-              : "Learn technology through clear, friendly conversations"}
+            {t.heroTitle}
           </h1>
 
           <p className="mt-5 text-base sm:text-lg text-slate-600 leading-relaxed">
-            {isAm
-              ? "SkillVolt የኮምፒውተር፣ የኢንተርኔት፣ የፕሮግራሚንግ እና የሳይበር ደህንነት ጽንሰ-ሐሳቦችን በቀላል ምሳሌዎች፣ በድምጽ እና በስክሪንሾት ትንተና የሚያስተምር የAI መምህር ነው።"
-              : "Ask questions by typing, speaking, or uploading a screenshot. SkillVolt breaks down complex tech concepts into simple explanations, real-world analogies, and step-by-step guidance."}
+            {t.heroSubtitle}
           </p>
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
@@ -164,7 +160,7 @@ export default function LandingPage({
               onClick={() => onStartLearning()}
               className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-6 py-3.5 rounded-xl shadow-sm transition text-base"
             >
-              {isAm ? "አሁኑኑ መማር ጀምር" : "Start Learning Free"}
+              {t.startLearningFree}
               <ArrowRight className="w-5 h-5" />
             </button>
             <button
