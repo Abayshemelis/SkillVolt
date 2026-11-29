@@ -169,7 +169,7 @@ export default function LandingPage({
               className="inline-flex items-center gap-2 bg-white hover:bg-slate-50 text-slate-800 font-semibold px-6 py-3.5 rounded-xl border border-slate-200 shadow-xs transition text-base"
             >
               <BookOpen className="w-5 h-5 text-emerald-600" />
-              {isAm ? "ርዕሶችን ይመልከቱ" : "Browse Topics & Quizzes"}
+              {t.browseTopics}
             </button>
           </div>
         </div>
@@ -181,12 +181,10 @@ export default function LandingPage({
               <MessageSquare className="w-5 h-5" />
             </div>
             <h2 className="font-semibold text-lg text-slate-900">
-              {isAm ? "በጽሑፍ ይጠይቁ" : "Text & Adaptive Levels"}
+              {t.featureTextTitle}
             </h2>
             <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-              {isAm
-                ? "ለጀማሪ፣ መካከለኛ ወይም ከፍተኛ ደረጃ የተዘጋጁ ቀላል ማብራሪያዎችን እና ተግባራዊ ምሳሌዎችን ያግኙ።"
-                : "Choose Beginner, Intermediate, or Advanced depth. Ask follow-ups or tap 'Explain Simpler' anytime."}
+              {t.featureTextDesc}
             </p>
           </div>
 
@@ -195,12 +193,10 @@ export default function LandingPage({
               <Mic className="w-5 h-5" />
             </div>
             <h2 className="font-semibold text-lg text-slate-900">
-              {isAm ? "በድምጽ ይማሩ" : "Voice Input & Audio Playback"}
+              {t.featureVoiceTitle}
             </h2>
             <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-              {isAm
-                ? "በማይክሮፎን ጥያቄዎን ይናገሩ እና መልሱን በድምጽ ያዳምጡ። አማርኛ ድምጽ እንደ አሳሹ ሊለያይ ይችላል — ጽሑፍ ሁልጊዜ ይሰራል።"
-                : "Speak your question using your microphone and listen to explanations with built-in audio replay. Amharic voice quality varies by browser; text always works."}
+              {t.featureVoiceDesc}
             </p>
           </div>
 
@@ -209,12 +205,10 @@ export default function LandingPage({
               <ImageIcon className="w-5 h-5" />
             </div>
             <h2 className="font-semibold text-lg text-slate-900">
-              {isAm ? "ስክሪንሾት ይላኩ" : "Screenshot & Error Analysis"}
+              {t.featureImageTitle}
             </h2>
             <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-              {isAm
-                ? "የስህተት መልእክት ወይም ግራ የሚያጋባ ስክሪን ፎቶ አንስተው በመላክ ደረጃ በደረጃ ማብራሪያ ያግኙ።"
-                : "Upload a screenshot of an error message or unfamiliar interface to get a clear breakdown."}
+              {t.featureImageDesc}
             </p>
           </div>
         </section>
@@ -224,17 +218,15 @@ export default function LandingPage({
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-6">
             <div>
               <h2 className="text-xl font-bold text-slate-900">
-                {isAm ? "የናሙና ጥያቄዎችን ይሞክሩ" : "Try a Sample Question"}
+                {t.sampleTitle}
               </h2>
               <p className="text-sm text-slate-600 mt-1">
-                {isAm
-                  ? "ወዲያውኑ ወደ መማሪያው ገጽ ለመግባት አንዱን ይምረጡ።"
-                  : "Click any question below to launch the interactive tutor immediately."}
+                {t.sampleSubtitle}
               </p>
             </div>
             <div className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-full">
               <Volume2 className="w-3.5 h-3.5" />
-              {isAm ? "ድምጽ + ጽሑፍ" : "Text + Voice Ready"}
+              {t.textVoiceReady}
             </div>
           </div>
 
@@ -265,7 +257,7 @@ export default function LandingPage({
         <section className="mt-12 text-center">
           <div className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 mb-4">
             <Globe className="w-4 h-4 text-emerald-600" />
-            {isAm ? "የቋንቋ ድጋፍ" : "Supported & Expanding Languages"}
+            {t.supportedLanguagesTitle}
           </div>
           <div className="flex flex-wrap justify-center gap-2.5">
             {(languages.length > 0
@@ -273,10 +265,10 @@ export default function LandingPage({
               : [
                   { code: "am", name: "Amharic", native_name: "አማርኛ", is_active: true },
                   { code: "en", name: "English", native_name: "English", is_active: true },
-                  { code: "om", name: "Afaan Oromo", native_name: "Afaan Oromoo", is_active: false },
-                  { code: "ti", name: "Tigrinya", native_name: "ትግርኛ", is_active: false },
-                  { code: "so", name: "Somali", native_name: "Soomaali", is_active: false },
-                  { code: "sid", name: "Sidama", native_name: "Sidaamu Afoo", is_active: false },
+                  { code: "om", name: "Afaan Oromo", native_name: "Afaan Oromoo", is_active: true },
+                  { code: "ti", name: "Tigrinya", native_name: "ትግርኛ", is_active: true },
+                  { code: "so", name: "Somali", native_name: "Soomaali", is_active: true },
+                  { code: "sid", name: "Sidama", native_name: "Sidaamu Afoo", is_active: true },
                 ]
             ).map((lang) => (
               <span
@@ -289,7 +281,7 @@ export default function LandingPage({
               >
                 <span>{lang.native_name}</span>
                 <span className="opacity-75">
-                  ({lang.is_active ? (isAm ? "ንቁ" : "Active") : (isAm ? "በቅርቡ" : "Planned")})
+                  ({lang.is_active ? t.langActive : t.langPlanned})
                 </span>
               </span>
             ))}

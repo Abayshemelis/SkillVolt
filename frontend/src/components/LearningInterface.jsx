@@ -462,7 +462,7 @@ export default function LearningInterface({
             className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
           >
             <BookOpen className="w-4 h-4 text-emerald-600" />
-            {isAm ? "ርዕሶች እና ፈተናዎች" : "Topics & Quizzes"}
+            {t.topicsQuizzes}
           </button>
           {user && (
             <button
@@ -471,7 +471,7 @@ export default function LearningInterface({
               className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
             >
               <LayoutDashboard className="w-4 h-4 text-emerald-600" />
-              {isAm ? "የመማር ዳሽቦርድ" : "Learning Dashboard"}
+              {t.learningDashboard}
             </button>
           )}
           {user?.role === "admin" && (
@@ -481,7 +481,7 @@ export default function LearningInterface({
               className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
             >
               <Shield className="w-4 h-4 text-amber-600" />
-              {isAm ? "አስተዳዳሪ" : "Admin Panel"}
+              {t.adminPanel}
             </button>
           )}
           <button
@@ -490,25 +490,23 @@ export default function LearningInterface({
             className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
           >
             <ArrowLeft className="w-4 h-4 text-slate-500" />
-            {isAm ? "ዋና ገጽ" : "Back to Home"}
+            {t.backHome}
           </button>
         </div>
 
         <div className="px-4 pt-3 pb-2 text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
           <History className="w-3.5 h-3.5" />
-          {isAm ? "የውይይት ታሪክ" : "Conversation History"}
+          {t.history}
         </div>
 
         <div className="flex-1 overflow-y-auto px-3 space-y-1">
           {!user ? (
             <p className="text-xs text-slate-500 px-2 py-3 leading-relaxed">
-              {isAm
-                ? "ውይይቶችዎን ለማስቀመጥ በመለያ ይግቡ (አማራጭ)።"
-                : "Sign in (optional) to save your learning sessions across visits."}
+              {t.signInPrompt}
             </p>
           ) : conversations.length === 0 ? (
             <p className="text-xs text-slate-500 px-2 py-3">
-              {isAm ? "ገና የተቀመጠ ውይይት የለም።" : "No saved conversations yet."}
+              {t.noConversations}
             </p>
           ) : (
             conversations.map((c) => (
@@ -547,7 +545,7 @@ export default function LearningInterface({
                 className="text-xs text-slate-500 hover:text-rose-600 flex items-center gap-1"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                {isAm ? "ውጣ" : "Sign out"}
+                {t.signOut}
               </button>
             </div>
           ) : (
@@ -557,7 +555,7 @@ export default function LearningInterface({
               className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-sm font-medium text-slate-700 transition"
             >
               <LogIn className="w-4 h-4 text-emerald-600" />
-              {isAm ? "ግባ / ተመዝገብ" : "Sign in / Register"}
+              {t.signInRegister}
             </button>
           )}
         </div>
@@ -609,29 +607,29 @@ export default function LearningInterface({
 
             {/* Learning Level Selector (FR-38 to FR-41) */}
             <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
-              <span>{isAm ? "ደረጃ:" : "Level:"}</span>
+              <span>{t.levelLabel}</span>
               <select
                 value={learningLevel}
                 onChange={(e) => onLearningLevelChange(e.target.value)}
                 className="bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
-                <option value="beginner">{isAm ? "ጀማሪ (Beginner)" : "Beginner"}</option>
-                <option value="intermediate">{isAm ? "መካከለኛ (Intermediate)" : "Intermediate"}</option>
-                <option value="advanced">{isAm ? "ከፍተኛ (Advanced)" : "Advanced"}</option>
+                <option value="beginner">{t.levelBeginner}</option>
+                <option value="intermediate">{t.levelIntermediate}</option>
+                <option value="advanced">{t.levelAdvanced}</option>
               </select>
             </label>
 
             {/* Technical Term Mode (FR-21, FR-22) */}
             <label className="hidden sm:flex items-center gap-1.5 text-xs font-medium text-slate-600">
-              <span>{isAm ? "ቃላት:" : "Terms:"}</span>
+              <span>{t.termsLabel}</span>
               <select
                 value={techTermMode}
                 onChange={(e) => onTechTermModeChange(e.target.value)}
                 className="bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
-                <option value="mixed">{isAm ? "ቅይጥ (Mixed)" : "Mixed (Recommended)"}</option>
-                <option value="english">{isAm ? "እንግሊዝኛ" : "English Terms"}</option>
-                <option value="translated">{isAm ? "የተተረጎመ" : "Translated"}</option>
+                <option value="mixed">{t.termsMixed}</option>
+                <option value="english">{t.termsEnglish}</option>
+                <option value="translated">{t.termsTranslated}</option>
               </select>
             </label>
           </div>
@@ -641,7 +639,7 @@ export default function LearningInterface({
             onClick={handleNewChat}
             className="md:hidden text-xs font-semibold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-lg"
           >
-            {isAm ? "አዲስ" : "New Chat"}
+            {t.newChat}
           </button>
         </header>
 
@@ -711,7 +709,7 @@ export default function LearningInterface({
                       <Lightbulb className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                       <div>
                         <span className="font-semibold block text-xs uppercase tracking-wide text-amber-700 mb-0.5">
-                          {isAm ? "ቀላል ምሳሌ (Analogy)" : "Real-World Analogy"}
+                          {t.analogyTitle}
                         </span>
                         {msg.analogy}
                       </div>
@@ -721,7 +719,7 @@ export default function LearningInterface({
                   {msg.examples?.length > 0 && (
                     <div className="bg-slate-50 rounded-xl p-3 border border-slate-200/80">
                       <span className="font-semibold block text-xs uppercase tracking-wide text-slate-500 mb-1.5">
-                        {isAm ? "ተግባራዊ ምሳሌዎች" : "Practical Examples"}
+                        {t.examplesTitle}
                       </span>
                       <ul className="list-disc list-inside space-y-1 text-sm text-slate-700">
                         {msg.examples.map((ex, idx) => (
@@ -734,7 +732,7 @@ export default function LearningInterface({
                   {msg.steps?.length > 0 && (
                     <div className="bg-emerald-50/60 rounded-xl p-3 border border-emerald-200/70">
                       <span className="font-semibold block text-xs uppercase tracking-wide text-emerald-700 mb-1.5">
-                        {isAm ? "ደረጃ በደረጃ መመሪያ" : "Step-by-Step Guidance"}
+                        {t.stepsTitle}
                       </span>
                       <ol className="list-decimal list-inside space-y-1 text-sm text-slate-800">
                         {msg.steps.map((step, idx) => (
