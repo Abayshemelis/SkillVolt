@@ -479,6 +479,25 @@ async def _synthesize_with_addis_tts(text: str, language_code: str) -> Optional[
                 headers=headers,
                 json=payload,
             )
+            if resp.status_code in {400, 404, 422}:
+                # Discover available voice_id for this language from Addis AI Voices catalog
+                voices_resp = await client.get(
+                    f"{base}/voice/voices",
+                    headers={"x-api-key": api_key},
+                    params={"language": language_code},
+                )
+                if voices_resp.is_success:
+                    vdata = voices_resp.json()
+                    items = vdata.get("voices") or vdata.get("data") or (vdata if isinstance(vdata, list) else [])
+                    if items and isinstance(items[0], dict):
+                        vid = items[0].get("voice_id") or items[0].get("id")
+                        if vid:
+                            payload["voice_id"] = vid
+                            resp = await client.post(
+                                f"{base}/voice/generations/stream",
+                                headers=headers,
+                                json=payload,
+                            )
             resp.raise_for_status()
             if resp.content and len(resp.content) > 100:
                 media_type = resp.headers.get("content-type", "audio/mpeg").split(";")[0].strip()
