@@ -82,14 +82,31 @@ class AIProvider(ABC):
 
 def _build_system_prompt(req: TeachingRequest) -> str:
     lang = get_language(req.explanation_language)
-    term_rule = {
-        "mixed": (
-            "Explain concepts in the selected language while preserving important technical terms "
-            "in English (e.g., 'IP address', 'Firewall', 'API', 'Database') when translating them could cause confusion."
-        ),
-        "english": "Keep all technical terms in standard English.",
-        "translated": "Translate technical terms where natural, and optionally include the English term in parentheses.",
-    }.get(req.technical_term_mode, "Preserve key technical terms in English for clarity.")
+    lang_label = (
+        f"{lang.name} ({lang.native_name})"
+        if lang.native_name and lang.native_name != lang.name
+        else lang.name
+    )
+    if lang.code == "en":
+        term_rule = "Explain in clear English and preserve standard technical terminology."
+    else:
+        term_rule = {
+            "mixed": (
+                f"MIXED MODE ({lang_label} + English): Write all sentences, explanations, analogies, examples, "
+                f"and steps in {lang_label}, while preserving important technical terms in English "
+                f"(e.g., 'IP address', 'Firewall', 'API', 'Database', 'Server') naturally inside your {lang.name} sentences."
+            ),
+            "english": (
+                f"Write the explanation in {lang_label}, keeping all technical terms in standard English."
+            ),
+            "translated": (
+                f"Write the explanation and translate technical terms into {lang_label} where natural, "
+                "optionally including the English term in parentheses."
+            ),
+        }.get(
+            req.technical_term_mode,
+            f"Write in {lang_label} while preserving key technical terms in English.",
+        )
 
     level_rule = {
         "beginner": "Use very simple everyday language, avoid jargon, and explain terms before using them.",
