@@ -442,8 +442,54 @@ def _synthesize_with_mms_tts(text: str, language_code: str) -> bytes:
     return buf.getvalue()
 
 
+_ADDIS_TTS_VOICES = {
+    "am": "am-hamen",
+    "om": "om-bikila",
+    "ti": "ti-berhane",
+}
+
+
+async def _synthesize_with_addis_tts(text: str, language_code: str) -> Optional[tuple[bytes, str]]:
+    """Synthesize native-accent MP3 audio via Addis AI Voices 2 (lightweight HTTP, Render-safe)."""
+    settings = get_settings()
+    api_key = (settings.addis_api_key or "").strip()
+    if not api_key or language_code not in {"am", "om", "ti", "sid"}:
+        return None
+
+    base = settings.addis_base_url.rstrip("/")
+    if not base.endswith("/api/v1"):
+        base = f"{base}/api/v1"
+
+    payload: Dict[str, Any] = {
+        "text": text[:2000],
+        "language": language_code,
+        "output_format": "mp3_44100",
+    }
+    if language_code in _ADDIS_TTS_VOICES:
+        payload["voice_id"] = _ADDIS_TTS_VOICES[language_code]
+
+    headers = {
+        "x-api-key": api_key,
+        "Content-Type": "application/json",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            resp = await client.post(
+                f"{base}/voice/generations/stream",
+                headers=headers,
+                json=payload,
+            )
+            resp.raise_for_status()
+            if resp.content and len(resp.content) > 100:
+                media_type = resp.headers.get("content-type", "audio/mpeg").split(";")[0].strip()
+                return resp.content, media_type or "audio/mpeg"
+    except Exception as exc:
+        logger.warning("Addis AI TTS failed for %s: %s", language_code, exc)
+    return None
+
+
 async def synthesize_speech(text: str, language_code: str = "en") -> tuple[bytes, str]:
-    """Synthesize speech audio: edge-tts for en/am/so, open-source Meta MMS-TTS for om/ti/sid."""
+    """Synthesize speech audio: Addis AI Voices 2 (when ADDIS_API_KEY set), edge-tts, or MMS-TTS."""
     clean_text = text.strip()
     if not clean_text:
         raise HTTPException(
@@ -452,6 +498,10 @@ async def synthesize_speech(text: str, language_code: str = "en") -> tuple[bytes
         )
 
     lang_norm = language_code.lower()
+    addis_audio = await _synthesize_with_addis_tts(clean_text, lang_norm)
+    if addis_audio is not None:
+        return addis_audio
+
     if lang_norm in _TTS_VOICE_MAP:
         try:
             import edge_tts
