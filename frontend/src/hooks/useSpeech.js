@@ -357,7 +357,8 @@ export function useSpeech(languageCode) {
           body: JSON.stringify({ text, language: languageCode }),
         });
         if (!res.ok) {
-          throw new Error("TTS request failed");
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || `TTS HTTP ${res.status}`);
         }
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);
@@ -374,12 +375,12 @@ export function useSpeech(languageCode) {
           );
         };
         await audio.play();
-      } catch {
+      } catch (err) {
         stopAudio();
         setSpeechError(
           languageCode === "am"
             ? "የድምጽ ማጫወት አልተሳካም። እባክዎ ማብራሪያውን በጽሑፍ ያንብቡ።"
-            : "Audio playback is unavailable right now. Please read the text explanation."
+            : err?.message || "Audio playback is unavailable right now. Please read the text explanation."
         );
       }
     },
