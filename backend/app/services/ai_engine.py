@@ -320,13 +320,20 @@ class AddisAIProvider(AIProvider):
             )
             response.raise_for_status()
             data = response.json()
+            nested = data.get("data") if isinstance(data.get("data"), dict) else {}
             raw_text = (
                 data.get("response_text")
+                or nested.get("response_text")
+                or data.get("response")
+                or nested.get("response")
+                or data.get("text")
+                or nested.get("text")
                 or (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
                 or ""
             )
             if not raw_text:
-                raise ValueError("Addis AI returned an empty response.")
+                keys = list(data.keys()) if isinstance(data, dict) else type(data).__name__
+                raise ValueError(f"Addis AI returned an empty response (keys: {keys}).")
             return _parse_llm_json(raw_text, req, provider_mode="addis_ai")
 
 
@@ -684,7 +691,7 @@ class AITeachingEngine:
                         pass
             # Graceful degradation with transparent error notice (NFR-16, TC-12)
             fallback_resp = await self.fallback.generate(req)
-            detail = type(exc).__name__
+            detail = f"{type(exc).__name__}: {str(exc)[:140]}" if str(exc) else type(exc).__name__
             if isinstance(exc, httpx.HTTPStatusError):
                 detail = f"HTTPStatusError {exc.response.status_code}"
                 try:
