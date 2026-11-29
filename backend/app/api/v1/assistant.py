@@ -223,6 +223,6 @@ def submit_feedback(payload: FeedbackRequest, db: Session = Depends(get_db)):
 
 @router.post("/tts", dependencies=[Depends(enforce_rate_limit)])
 async def text_to_speech(payload: TTSRequest):
-    audio_bytes = await synthesize_speech(payload.text, payload.language)
-    return Response(content=audio_bytes, media_type="audio/mpeg")
+    audio_bytes, media_type = await synthesize_speech(payload.text, payload.language)
+    return Response(content=audio_bytes, media_type=media_type)
 

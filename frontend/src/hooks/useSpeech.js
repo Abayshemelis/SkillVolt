@@ -400,7 +400,7 @@ export function useSpeech(languageCode) {
       const canUseBrowserTts =
         ttsSupported &&
         voices.length > 0 &&
-        (languageCode !== "am" || Boolean(preferred));
+        (languageCode === "en" || Boolean(preferred));
 
       if (!canUseBrowserTts) {
         playServerTts(id, text);

@@ -384,46 +384,97 @@ def transcribe_uploaded_audio(
 _TTS_VOICE_MAP = {
     "am": "am-ET-MekdesNeural",
     "en": "en-US-AriaNeural",
+    "so": "so-SO-UbaxNeural",
 }
 
+_MMS_TTS_MODEL_MAP = {
+    "om": "facebook/mms-tts-orm",
+    "ti": "facebook/mms-tts-tir",
+    "sid": "facebook/mms-tts-sid",
+    "am": "facebook/mms-tts-amh",
+    "so": "facebook/mms-tts-som",
+}
 
-async def synthesize_speech(text: str, language_code: str = "en") -> bytes:
-    """Synthesize MP3 speech audio using edge-tts (supports Amharic and English)."""
+_mms_tts_cache: Dict[str, tuple] = {}
+_mms_tts_lock = threading.Lock()
+
+
+def _synthesize_with_mms_tts(text: str, language_code: str) -> bytes:
+    """Synthesize native-accent WAV speech using Meta's open-source MMS-TTS VITS models."""
+    model_id = _MMS_TTS_MODEL_MAP.get(language_code.lower())
+    if not model_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"No open-source MMS-TTS model configured for language '{language_code}'.",
+        )
+    try:
+        import numpy as np
+        import torch
+        import wave
+        from transformers import AutoTokenizer, VitsModel
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Local MMS-TTS requires torch and transformers (pip install -r backend/requirements-asr.txt).",
+        ) from exc
+
+    with _mms_tts_lock:
+        cached = _mms_tts_cache.get(model_id)
+        if cached is None:
+            tokenizer = AutoTokenizer.from_pretrained(model_id)
+            model = VitsModel.from_pretrained(model_id)
+            model.eval()
+            cached = (tokenizer, model)
+            _mms_tts_cache[model_id] = cached
+        tokenizer, model = cached
+
+    inputs = tokenizer(text[:1000], return_tensors="pt")
+    with torch.no_grad():
+        waveform = model(**inputs).waveform.squeeze().cpu().numpy()
+
+    pcm = np.clip(waveform * 32767.0, -32768, 32767).astype(np.int16)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(int(getattr(model.config, "sampling_rate", 16000)))
+        wf.writeframes(pcm.tobytes())
+    return buf.getvalue()
+
+
+async def synthesize_speech(text: str, language_code: str = "en") -> tuple[bytes, str]:
+    """Synthesize speech audio: edge-tts for en/am/so, open-source Meta MMS-TTS for om/ti/sid."""
     clean_text = text.strip()
     if not clean_text:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Text for speech synthesis cannot be empty.",
         )
-    try:
-        import edge_tts
-    except ImportError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Server TTS dependency (edge-tts) is not installed.",
-        ) from exc
 
-    voice = _TTS_VOICE_MAP.get(language_code.lower(), _TTS_VOICE_MAP["en"])
-    communicate = edge_tts.Communicate(clean_text[:3500], voice=voice)
-    buf = io.BytesIO()
-    try:
-        async for chunk in communicate.stream():
-            if chunk.get("type") == "audio":
-                buf.write(chunk["data"])
-    except Exception as exc:
-        logger.warning("edge-tts synthesis failed: %s", exc)
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Could not generate audio right now. Please read the text explanation.",
-        ) from exc
+    lang_norm = language_code.lower()
+    if lang_norm in _TTS_VOICE_MAP:
+        try:
+            import edge_tts
 
-    audio_bytes = buf.getvalue()
-    if not audio_bytes:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Generated audio stream was empty.",
-        )
-    return audio_bytes
+            voice = _TTS_VOICE_MAP[lang_norm]
+            communicate = edge_tts.Communicate(clean_text[:3500], voice=voice)
+            buf = io.BytesIO()
+            async for chunk in communicate.stream():
+                if chunk.get("type") == "audio":
+                    buf.write(chunk["data"])
+            audio_bytes = buf.getvalue()
+            if audio_bytes:
+                return audio_bytes, "audio/mpeg"
+        except Exception as exc:
+            logger.warning("edge-tts synthesis failed for %s: %s", lang_norm, exc)
+
+    if lang_norm in _MMS_TTS_MODEL_MAP:
+        return _synthesize_with_mms_tts(clean_text, lang_norm), "audio/wav"
+
+    raise HTTPException(
+        status_code=status.HTTP_502_BAD_GATEWAY,
+        detail="Could not generate audio right now. Please read the text explanation.",
+    )
 
 
 def get_speech_capabilities(language_code: str) -> Dict[str, Any]:
