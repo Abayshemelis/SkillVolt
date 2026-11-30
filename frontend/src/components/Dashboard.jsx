@@ -11,6 +11,7 @@ import {
   Trophy,
 } from "lucide-react";
 import { api } from "../services/api";
+import ThemeToggle from "./ThemeToggle";
 
 export default function Dashboard({
   language,
@@ -18,6 +19,8 @@ export default function Dashboard({
   onOpenLearn,
   onOpenTopics,
   onResumeConversation,
+  theme = "light",
+  onToggleTheme,
 }) {
   const isAm = language === "am";
   const [data, setData] = useState(null);
@@ -45,25 +48,30 @@ export default function Dashboard({
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <header className="bg-white border-b border-slate-200 px-4 sm:px-6 h-16 flex items-center justify-between">
+      <header className="bg-white border-b border-slate-200 px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={onBackHome}
-          className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 hover:text-emerald-700"
+          className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 hover:text-emerald-700 shrink-0"
         >
           <ArrowLeft className="w-4 h-4" />
           {isAm ? "ወደ ዋናው ገጽ" : "Back to Home"}
         </button>
-        <span className="font-bold text-slate-900">
+        <span className="font-bold text-slate-900 text-sm sm:text-base truncate">
           {isAm ? "የመማር ዳሽቦርድ" : "Learning Dashboard"}
         </span>
-        <button
-          type="button"
-          onClick={onOpenLearn}
-          className="text-sm font-semibold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-lg"
-        >
-          {isAm ? "ተማር" : "Learn"}
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {onToggleTheme && (
+            <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+          )}
+          <button
+            type="button"
+            onClick={onOpenLearn}
+            className="text-sm font-semibold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-lg"
+          >
+            {isAm ? "ተማር" : "Learn"}
+          </button>
+        </div>
       </header>
 
       <main className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-8">

@@ -36,6 +36,7 @@ import { useTextEditor } from "../hooks/useTextEditor";
 import { getTranslations } from "../i18n/translations";
 import TextEditorToolbar from "./TextEditorToolbar";
 import ShareModal from "./ShareModal";
+import ThemeToggle from "./ThemeToggle";
 
 export default function LearningInterface({
   language,
@@ -55,6 +56,8 @@ export default function LearningInterface({
   onOpenAdmin,
   user,
   onUserChange,
+  theme = "light",
+  onToggleTheme,
 }) {
   const isAm = language === "am";
   const t = getTranslations(language);
@@ -917,6 +920,9 @@ export default function LearningInterface({
               </select>
             </label>
           </div>
+          {onToggleTheme && (
+            <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+          )}
         </header>
 
         {/* Messages Area */}

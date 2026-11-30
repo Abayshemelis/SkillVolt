@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from "react";
 import { ArrowLeft, BookOpen, CheckCircle2, ExternalLink, HelpCircle, MessageSquare } from "lucide-react";
 import { api } from "../services/api";
+import ThemeToggle from "./ThemeToggle";
 
 export default function TopicsAndQuizzes({
   language,
   onBackHome,
   onAskTopicQuestion,
+  theme = "light",
+  onToggleTheme,
 }) {
   const isAm = language === "am";
   const [topics, setTopics] = useState([]);
@@ -35,18 +38,23 @@ export default function TopicsAndQuizzes({
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <header className="bg-white border-b border-slate-200 px-4 sm:px-6 h-16 flex items-center justify-between">
+      <header className="bg-white border-b border-slate-200 px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={onBackHome}
-          className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 hover:text-emerald-700"
+          className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 hover:text-emerald-700 shrink-0"
         >
           <ArrowLeft className="w-4 h-4" />
           {isAm ? "ወደ ዋናው ገጽ ተመለስ" : "Back to Home"}
         </button>
-        <span className="font-bold text-slate-900">
-          {isAm ? "የትምህርት ርዕሶች እና ፈተናዎች" : "Learning Topics & Practice Quizzes"}
-        </span>
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="font-bold text-slate-900 text-sm sm:text-base truncate">
+            {isAm ? "የትምህርት ርዕሶች እና ፈተናዎች" : "Learning Topics & Practice Quizzes"}
+          </span>
+          {onToggleTheme && (
+            <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+          )}
+        </div>
       </header>
 
       <main className="max-w-5xl mx-auto px-4 sm:px-6 py-10 space-y-12">

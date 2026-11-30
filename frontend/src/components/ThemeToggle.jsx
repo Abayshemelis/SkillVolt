@@ -1,0 +1,23 @@
+import React from "react";
+import { Moon, Sun } from "lucide-react";
+
+export default function ThemeToggle({ theme, onToggle, className = "" }) {
+  const isDark = theme === "dark";
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      title={isDark ? "Switch to White (Light) theme" : "Switch to #2D1F17 (Dark) theme"}
+      aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
+      aria-pressed={isDark}
+      className={`inline-flex items-center justify-center p-1.5 sm:p-2 rounded-lg border border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-700 transition shrink-0 ${className}`}
+    >
+      {isDark ? (
+        <Sun className="w-4 h-4 text-amber-400" />
+      ) : (
+        <Moon className="w-4 h-4" />
+      )}
+    </button>
+  );
+}
+

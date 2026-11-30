@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { getTranslations } from "../i18n/translations";
+import ThemeToggle from "./ThemeToggle";
 import {
   ArrowRight,
   BookOpen,
@@ -52,6 +53,8 @@ export default function LandingPage({
   onOpenAdmin,
   languages,
   user,
+  theme = "light",
+  onToggleTheme,
 }) {
   const isAm = language === "am";
   const t = getTranslations(language);
@@ -81,7 +84,7 @@ export default function LandingPage({
               aria-label="Select explanation language"
               value={language}
               onChange={(e) => onLanguageChange(e.target.value)}
-              className="max-w-[88px] sm:max-w-[155px] lg:max-w-none truncate bg-slate-100 border border-slate-200 rounded-lg px-2 sm:px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              className="max-w-[82px] sm:max-w-[155px] lg:max-w-none truncate bg-slate-100 border border-slate-200 rounded-lg px-2 sm:px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             >
               {(languages.length > 0
                 ? languages.filter((l) => l.is_active)
@@ -101,6 +104,9 @@ export default function LandingPage({
                 </option>
               ))}
             </select>
+            {onToggleTheme && (
+              <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+            )}
 
             <button
               type="button"

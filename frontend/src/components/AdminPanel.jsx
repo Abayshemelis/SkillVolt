@@ -10,8 +10,14 @@ import {
   Users,
 } from "lucide-react";
 import { api } from "../services/api";
+import ThemeToggle from "./ThemeToggle";
 
-export default function AdminPanel({ language, onBackHome }) {
+export default function AdminPanel({
+  language,
+  onBackHome,
+  theme = "light",
+  onToggleTheme,
+}) {
   const isAm = language === "am";
   const [tab, setTab] = useState("monitoring");
   const [loading, setLoading] = useState(true);
@@ -102,20 +108,27 @@ export default function AdminPanel({ language, onBackHome }) {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <header className="bg-white border-b border-slate-200 px-4 sm:px-6 h-16 flex items-center justify-between">
+      <header className="bg-white border-b border-slate-200 px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={onBackHome}
-          className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 hover:text-emerald-700"
+          className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 hover:text-emerald-700 shrink-0"
         >
           <ArrowLeft className="w-4 h-4" />
           {isAm ? "ወደ ዋናው ገጽ" : "Back to Home"}
         </button>
-        <div className="inline-flex items-center gap-2 font-bold text-slate-900">
-          <Shield className="w-4 h-4 text-emerald-600" />
+        <div className="inline-flex items-center gap-2 font-bold text-slate-900 text-sm sm:text-base truncate">
+          <Shield className="w-4 h-4 text-emerald-600 shrink-0" />
           {isAm ? "የአስተዳዳሪ ፓነል" : "Admin Panel"}
         </div>
-        <span className="text-xs text-slate-500">{isAm ? "FR-54–57" : "Admin"}</span>
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="hidden sm:inline text-xs text-slate-500">
+            {isAm ? "FR-54–57" : "Admin"}
+          </span>
+          {onToggleTheme && (
+            <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+          )}
+        </div>
       </header>
 
       <main className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">

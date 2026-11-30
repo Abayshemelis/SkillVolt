@@ -4,6 +4,7 @@ import LearningInterface from "./components/LearningInterface";
 import TopicsAndQuizzes from "./components/TopicsAndQuizzes";
 import Dashboard from "./components/Dashboard";
 import AdminPanel from "./components/AdminPanel";
+import ThemeToggle from "./components/ThemeToggle";
 import { api } from "./services/api";
 
 // Map URL path <-> view name
@@ -38,6 +39,22 @@ export default function App() {
   const [resumeConversationId, setResumeConversationId] = useState(null);
   const [languages, setLanguages] = useState([]);
   const [user, setUser] = useState(null);
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem("skillvolt_theme") === "dark" ? "dark" : "light";
+    } catch {
+      return "light";
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("theme-espresso", theme === "dark");
+    try {
+      localStorage.setItem("skillvolt_theme", theme);
+    } catch {}
+  }, [theme]);
+
+  const toggleTheme = () => setTheme((prev) => (prev === "dark" ? "light" : "dark"));
 
   // Sync view → URL
   const setView = (nextView) => {
@@ -91,9 +108,12 @@ export default function App() {
 
   if (view === "notfound") {
     return (
-      <div className="h-screen flex flex-col items-center justify-center bg-slate-50 text-slate-700">
+      <div className="h-screen flex flex-col items-center justify-center bg-slate-50 text-slate-700 relative px-4 text-center">
+        <div className="absolute top-4 right-4">
+          <ThemeToggle theme={theme} onToggle={toggleTheme} />
+        </div>
         <div className="text-6xl font-extrabold text-emerald-600 mb-4">404</div>
-        <h1 className="text-2xl font-bold mb-2">Page Not Found</h1>
+        <h1 className="text-2xl font-bold mb-2 text-slate-900">Page Not Found</h1>
         <p className="text-slate-500 mb-6">
           The page you're looking for doesn't exist.
         </p>
@@ -110,7 +130,12 @@ export default function App() {
 
   if (view === "admin") {
     return (
-      <AdminPanel language={language} onBackHome={() => setView("landing")} />
+      <AdminPanel
+        language={language}
+        onBackHome={() => setView("landing")}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+      />
     );
   }
 
@@ -122,6 +147,8 @@ export default function App() {
         onOpenLearn={handleStartLearning}
         onOpenTopics={() => setView("topics")}
         onResumeConversation={handleResumeConversation}
+        theme={theme}
+        onToggleTheme={toggleTheme}
       />
     );
   }
@@ -132,6 +159,8 @@ export default function App() {
         language={language}
         onBackHome={() => setView("landing")}
         onAskTopicQuestion={handleStartLearning}
+        theme={theme}
+        onToggleTheme={toggleTheme}
       />
     );
   }
@@ -156,6 +185,8 @@ export default function App() {
         onOpenAdmin={() => setView("admin")}
         user={user}
         onUserChange={setUser}
+        theme={theme}
+        onToggleTheme={toggleTheme}
       />
     );
   }
@@ -170,6 +201,8 @@ export default function App() {
       onOpenAdmin={() => setView("admin")}
       languages={languages}
       user={user}
+      theme={theme}
+      onToggleTheme={toggleTheme}
     />
   );
 }
