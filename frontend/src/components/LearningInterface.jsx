@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   ArrowLeft,
   BookOpen,
+  Check,
+  Copy,
   History,
   Image as ImageIcon,
   LayoutDashboard,
@@ -15,6 +17,7 @@ import {
   Pencil,
   Plus,
   Send,
+  Share2,
   Shield,
   Sparkles,
   ThumbsDown,
@@ -66,6 +69,8 @@ export default function LearningInterface({
   const [authError, setAuthError] = useState("");
   const [feedbackSent, setFeedbackSent] = useState({});
   const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [copiedMsgId, setCopiedMsgId] = useState(null);
+  const [sharedMsgId, setSharedMsgId] = useState(null);
 
   const fileInputRef = useRef(null);
   const messagesEndRef = useRef(null);
@@ -436,6 +441,52 @@ export default function LearningInterface({
     }
   };
 
+  const formatMessageForCopyOrShare = (msg) => {
+    const parts = [msg.content];
+    if (msg.analogy) parts.push(`\n${t.analogyTitle}: ${msg.analogy}`);
+    if (msg.examples?.length) {
+      parts.push(`\n${t.examplesTitle}:\n- ${msg.examples.join("\n- ")}`);
+    }
+    if (msg.steps?.length) {
+      parts.push(
+        `\n${t.stepsTitle}:\n${msg.steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}`
+      );
+    }
+    return parts.join("\n");
+  };
+
+  const handleCopyMessage = async (msg) => {
+    const text = formatMessageForCopyOrShare(msg);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedMsgId(msg.id);
+      setTimeout(() => setCopiedMsgId((id) => (id === msg.id ? null : id)), 2000);
+    } catch {
+      setErrorMsg("Clipboard access denied. Select the text manually to copy.");
+    }
+  };
+
+  const handleShareMessage = async (msg) => {
+    const text = `${formatMessageForCopyOrShare(msg)}\n\n— Shared via SkillVolt`;
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title: "SkillVolt Tech Learning", text });
+        setSharedMsgId(msg.id);
+        setTimeout(() => setSharedMsgId((id) => (id === msg.id ? null : id)), 2000);
+        return;
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      setSharedMsgId(msg.id);
+      setTimeout(() => setSharedMsgId((id) => (id === msg.id ? null : id)), 2000);
+    } catch {
+      setErrorMsg("Sharing is unavailable here. Please copy the message manually.");
+    }
+  };
+
   return (
     <div className="h-screen flex bg-slate-50 overflow-hidden">
       {/* Sidebar */}
@@ -685,19 +736,7 @@ export default function LearningInterface({
               }`}
             >
               {msg.sender === "user" ? (
-                <div className="group flex items-end gap-1.5 max-w-[85%]">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      editor.setText(msg.content);
-                      requestAnimationFrame(() => textareaRef.current?.focus());
-                    }}
-                    title="Edit and reuse this question"
-                    aria-label="Edit message"
-                    className="opacity-70 sm:opacity-0 group-hover:opacity-100 focus:opacity-100 p-1.5 rounded-lg text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 transition shrink-0"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
+                <div className="group flex flex-col items-end gap-1 max-w-[85%]">
                   <div className="bg-emerald-600 text-white rounded-2xl rounded-br-sm px-4 py-3 shadow-xs">
                     {msg.imagePreview && (
                       <img
@@ -709,6 +748,59 @@ export default function LearningInterface({
                     <p className="text-sm sm:text-base whitespace-pre-wrap">
                       {msg.content}
                     </p>
+                  </div>
+                  <div className="flex items-center gap-1 text-slate-400">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        editor.setText(msg.content);
+                        requestAnimationFrame(() => textareaRef.current?.focus());
+                      }}
+                      title="Edit"
+                      aria-label="Edit message"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium hover:text-emerald-700 hover:bg-emerald-50 transition"
+                    >
+                      <Pencil className="w-3 h-3" />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyMessage(msg)}
+                      title="Copy message"
+                      aria-label="Copy message"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium hover:text-slate-700 hover:bg-slate-100 transition"
+                    >
+                      {copiedMsgId === msg.id ? (
+                        <>
+                          <Check className="w-3 h-3 text-emerald-600" />
+                          <span className="text-emerald-700">Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleShareMessage(msg)}
+                      title="Share message"
+                      aria-label="Share message"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium hover:text-slate-700 hover:bg-slate-100 transition"
+                    >
+                      {sharedMsgId === msg.id ? (
+                        <>
+                          <Check className="w-3 h-3 text-emerald-600" />
+                          <span className="text-emerald-700">Copied to share</span>
+                        </>
+                      ) : (
+                        <>
+                          <Share2 className="w-3 h-3" />
+                          <span>Share</span>
+                        </>
+                      )}
+                    </button>
                   </div>
                 </div>
               ) : (
@@ -834,6 +926,54 @@ export default function LearningInterface({
                     </div>
 
                     <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyMessage(msg)}
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs transition ${
+                          copiedMsgId === msg.id
+                            ? "bg-emerald-100 text-emerald-700"
+                            : "text-slate-500 hover:text-slate-800 hover:bg-slate-100"
+                        }`}
+                        title="Copy answer"
+                        aria-label="Copy answer"
+                      >
+                        {copiedMsgId === msg.id ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">Copy</span>
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleShareMessage(msg)}
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs transition ${
+                          sharedMsgId === msg.id
+                            ? "bg-emerald-100 text-emerald-700"
+                            : "text-slate-500 hover:text-slate-800 hover:bg-slate-100"
+                        }`}
+                        title="Share answer"
+                        aria-label="Share answer"
+                      >
+                        {sharedMsgId === msg.id ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Shared</span>
+                          </>
+                        ) : (
+                          <>
+                            <Share2 className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">Share</span>
+                          </>
+                        )}
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => handleFeedback(msg.id, "helpful")}
