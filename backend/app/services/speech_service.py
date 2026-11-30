@@ -547,12 +547,14 @@ _ADDIS_TTS_VOICES = {
 }
 
 
-async def _synthesize_with_addis_tts(text: str, language_code: str) -> Optional[tuple[bytes, str]]:
+async def _synthesize_with_addis_tts(
+    text: str, language_code: str
+) -> tuple[Optional[bytes], Optional[str], Optional[str]]:
     """Synthesize native-accent MP3 audio via Addis AI Voices 2 (lightweight HTTP, Render-safe)."""
     settings = get_settings()
     api_key = (settings.addis_api_key or "").strip()
     if not api_key or language_code not in {"am", "om", "ti", "sid"}:
-        return None
+        return None, None, "ADDIS_API_KEY not configured"
 
     base = settings.addis_base_url.rstrip("/")
     if not base.endswith("/api/v1"):
@@ -599,10 +601,16 @@ async def _synthesize_with_addis_tts(text: str, language_code: str) -> Optional[
             resp.raise_for_status()
             if resp.content and len(resp.content) > 100:
                 media_type = resp.headers.get("content-type", "audio/mpeg").split(";")[0].strip()
-                return resp.content, media_type or "audio/mpeg"
+                return resp.content, media_type or "audio/mpeg", None
+            return None, None, "Addis AI returned empty audio"
+    except httpx.HTTPStatusError as exc:
+        reason = f"Addis AI TTS HTTP {exc.response.status_code}"
+        logger.warning("%s for %s", reason, language_code)
+        return None, None, reason
     except Exception as exc:
-        logger.warning("Addis AI TTS failed for %s: %s", language_code, exc)
-    return None
+        reason = f"Addis AI TTS {type(exc).__name__}"
+        logger.warning("%s for %s: %s", reason, language_code, exc)
+        return None, None, reason
 
 
 async def synthesize_speech(text: str, language_code: str = "en") -> tuple[bytes, str]:
@@ -615,9 +623,9 @@ async def synthesize_speech(text: str, language_code: str = "en") -> tuple[bytes
         )
 
     lang_norm = language_code.lower()
-    addis_audio = await _synthesize_with_addis_tts(clean_text, lang_norm)
-    if addis_audio is not None:
-        return addis_audio
+    addis_bytes, addis_mime, addis_err = await _synthesize_with_addis_tts(clean_text, lang_norm)
+    if addis_bytes is not None and addis_mime is not None:
+        return addis_bytes, addis_mime
 
     if lang_norm in _TTS_VOICE_MAP:
         try:
@@ -636,7 +644,15 @@ async def synthesize_speech(text: str, language_code: str = "en") -> tuple[bytes
             logger.warning("edge-tts synthesis failed for %s: %s", lang_norm, exc)
 
     if lang_norm in _MMS_TTS_MODEL_MAP:
-        return _synthesize_with_mms_tts(clean_text, lang_norm), "audio/wav"
+        try:
+            return _synthesize_with_mms_tts(clean_text, lang_norm), "audio/wav"
+        except HTTPException as exc:
+            if addis_err:
+                raise HTTPException(
+                    status_code=exc.status_code,
+                    detail=f"Voice playback for '{lang_norm}' unavailable ({addis_err}; local MMS-TTS is not installed on this server).",
+                ) from exc
+            raise
 
     raise HTTPException(
         status_code=status.HTTP_502_BAD_GATEWAY,
