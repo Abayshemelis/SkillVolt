@@ -2,18 +2,21 @@
 
 import base64
 import json
+import time
 from typing import Any, Dict, Optional
 
 import httpx
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.services.languages import get_language
 
 
-def _format_vision_error(exc: Exception) -> str:
+def _format_vision_error(exc: Exception, provider: str = "", model: str = "") -> str:
     """Format a safe, actionable summary of an external vision API failure."""
+    target = f"{provider}/{model}" if provider and model else (provider or model)
+    prefix = f"[{target}] " if target else ""
     if isinstance(exc, httpx.HTTPStatusError):
-        detail = f"HTTPStatusError {exc.response.status_code}"
+        detail = f"{prefix}HTTPStatusError {exc.response.status_code}"
         try:
             body = exc.response.json()
             if isinstance(body, list) and body:
@@ -24,15 +27,26 @@ def _format_vision_error(exc: Exception) -> str:
         except Exception:
             pass
         return detail
-    return type(exc).__name__
+    return f"{prefix}{type(exc).__name__}"
 
 
 def _vision_model_candidates(provider: str, primary_model: str) -> list[str]:
-    """Return deduplicated vision model candidates for the given provider."""
+    """Return deduplicated vision model candidates ordered for fast multimodal reliability."""
     if provider == "gemini":
-        candidates = [primary_model, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
+        candidates = [
+            primary_model,
+            "gemini-2.5-flash-lite",
+            "gemini-2.0-flash",
+            "gemini-2.5-flash",
+        ]
     elif provider == "openrouter":
-        candidates = [primary_model, "google/gemini-2.5-flash", "google/gemini-2.0-flash-001", "openai/gpt-4o-mini"]
+        candidates = [
+            primary_model,
+            "google/gemini-2.0-flash-001",
+            "google/gemini-2.5-flash-lite",
+            "google/gemini-2.5-flash",
+            "openai/gpt-4o-mini",
+        ]
     elif provider == "openai":
         candidates = [primary_model, "gpt-4o-mini"]
     else:
@@ -41,56 +55,112 @@ def _vision_model_candidates(provider: str, primary_model: str) -> list[str]:
     return [m for m in candidates if m and not (m in seen or seen.add(m))]
 
 
+def _vision_provider_candidates(settings: Settings) -> list[dict]:
+    """Return configured OpenAI-compatible vision providers ordered by preference."""
+    primary = settings.resolve_llm()
+    providers: list[dict] = []
+    seen_providers: set[str] = set()
+
+    def _add(cfg: dict) -> None:
+        key = (cfg.get("api_key") or "").strip()
+        name = cfg.get("provider") or ""
+        if key and name and name != "addis" and name not in seen_providers:
+            seen_providers.add(name)
+            providers.append(cfg)
+
+    _add(primary)
+
+    # Secondary configured vision-capable providers as fallback
+    if (settings.gemini_api_key or "").strip():
+        _add({
+            "provider": "gemini",
+            "api_key": settings.gemini_api_key.strip(),
+            "base_url": settings.gemini_base_url.rstrip("/"),
+            "vision_model": settings.gemini_model,
+        })
+    openrouter_key = (settings.llm_api_key or settings.openrouter_api_key or "").strip()
+    if openrouter_key:
+        _add({
+            "provider": "openrouter",
+            "api_key": openrouter_key,
+            "base_url": settings.llm_base_url.rstrip("/"),
+            "vision_model": settings.vision_model,
+        })
+    if (settings.openai_api_key or "").strip():
+        _add({
+            "provider": "openai",
+            "api_key": settings.openai_api_key.strip(),
+            "base_url": "https://api.openai.com/v1",
+            "vision_model": "gpt-4o-mini",
+        })
+    return providers
+
+
 async def _call_vision_provider(
     *,
+    provider: str,
     base_url: str,
     api_key: str,
     models: list[str],
     system_prompt: str,
     clean_question: str,
     data_url: str,
-    timeout: float,
+    per_attempt_timeout: float,
+    deadline: float,
 ) -> str:
-    """Try vision models in order for a provider, returning raw response text."""
+    """Try vision models in order for a provider within total deadline, returning raw text."""
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
     }
     last_exc: Optional[Exception] = None
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        for model in models:
-            payload = {
-                "model": model,
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {
-                        "role": "user",
-                        "content": [
-                            {"type": "text", "text": clean_question},
-                            {"type": "image_url", "image_url": {"url": data_url}},
-                        ],
-                    },
-                ],
-                "temperature": 0.3,
-                "max_tokens": 1200,
-            }
-            try:
+    last_model = models[0] if models else ""
+
+    for model in models:
+        remaining = deadline - time.monotonic()
+        if remaining < 3.0:
+            break
+        attempt_timeout = min(per_attempt_timeout, remaining)
+        last_model = model
+        payload = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": clean_question},
+                        {"type": "image_url", "image_url": {"url": data_url}},
+                    ],
+                },
+            ],
+            "temperature": 0.3,
+            "max_tokens": 1000,
+        }
+        try:
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(attempt_timeout, connect=min(10.0, attempt_timeout))
+            ) as client:
                 resp = await client.post(
                     f"{base_url}/chat/completions",
                     headers=headers,
                     json=payload,
                 )
-                resp.raise_for_status()
-                return resp.json()["choices"][0]["message"]["content"]
-            except httpx.HTTPStatusError as exc:
-                last_exc = exc
-                # Retry next candidate on model/endpoint/rate-limit errors; stop on auth errors
-                if exc.response.status_code in {401, 403}:
-                    raise
-                continue
+            resp.raise_for_status()
+            return resp.json()["choices"][0]["message"]["content"]
+        except httpx.TimeoutException as exc:
+            last_exc = exc
+            continue
+        except httpx.HTTPStatusError as exc:
+            last_exc = exc
+            # Do not retry other models on invalid credentials
+            if exc.response.status_code in {401, 403}:
+                raise RuntimeError(_format_vision_error(exc, provider, last_model)) from exc
+            continue
+
     if last_exc is not None:
-        raise last_exc
-    raise RuntimeError("No vision model candidates available")
+        raise RuntimeError(_format_vision_error(last_exc, provider, last_model)) from last_exc
+    raise RuntimeError(f"[{provider}] Vision request timed out before completion")
 
 
 async def analyze_tech_image(
@@ -109,9 +179,8 @@ async def analyze_tech_image(
         else "Please explain what is shown in this technology screenshot or image."
     )
 
-    llm = settings.resolve_llm()
-    api_key = llm["api_key"]
-    if api_key:
+    providers = _vision_provider_candidates(settings)
+    if providers:
         b64_image = base64.b64encode(image_bytes).decode("ascii")
         data_url = f"data:{mime_type};base64,{b64_image}"
         system_prompt = (
@@ -124,29 +193,41 @@ async def analyze_tech_image(
             "Return valid JSON with keys: answer (string), visible_elements (list of strings), "
             "steps (list of strings), suggested_follow_up (list of strings)."
         )
-        try:
-            raw_text = await _call_vision_provider(
-                base_url=llm["base_url"],
-                api_key=api_key,
-                models=_vision_model_candidates(llm["provider"], llm["vision_model"]),
-                system_prompt=system_prompt,
-                clean_question=clean_question,
-                data_url=data_url,
-                timeout=settings.llm_timeout_seconds,
-            )
-            parsed = _parse_json_or_wrap(raw_text, lang.code, learning_level)
-            parsed["provider_mode"] = f"external_vision_{llm['provider']}"
-            return parsed
-        except Exception as exc:
-            # Graceful error handling (FR-37, NFR-16)
-            return _fallback_image_response(
-                clean_question,
-                lang.code,
-                learning_level,
-                len(image_bytes),
-                mime_type,
-                note=f"External vision service unavailable ({_format_vision_error(exc)}); using local guidance.",
-            )
+        per_attempt_timeout = max(settings.llm_timeout_seconds, 28.0)
+        deadline = time.monotonic() + 55.0
+        last_error_msg = ""
+
+        for cfg in providers:
+            if deadline - time.monotonic() < 3.0:
+                break
+            try:
+                raw_text = await _call_vision_provider(
+                    provider=cfg["provider"],
+                    base_url=cfg["base_url"],
+                    api_key=cfg["api_key"],
+                    models=_vision_model_candidates(cfg["provider"], cfg["vision_model"]),
+                    system_prompt=system_prompt,
+                    clean_question=clean_question,
+                    data_url=data_url,
+                    per_attempt_timeout=per_attempt_timeout,
+                    deadline=deadline,
+                )
+                parsed = _parse_json_or_wrap(raw_text, lang.code, learning_level)
+                parsed["provider_mode"] = f"external_vision_{cfg['provider']}"
+                return parsed
+            except Exception as exc:
+                last_error_msg = str(exc) or type(exc).__name__
+                continue
+
+        # Graceful error handling (FR-37, NFR-16)
+        return _fallback_image_response(
+            clean_question,
+            lang.code,
+            learning_level,
+            len(image_bytes),
+            mime_type,
+            note=f"External vision service unavailable ({last_error_msg}); using local guidance.",
+        )
 
     return _fallback_image_response(clean_question, lang.code, learning_level, len(image_bytes), mime_type)
 

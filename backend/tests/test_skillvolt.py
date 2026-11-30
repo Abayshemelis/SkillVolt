@@ -424,3 +424,60 @@ def test_admin_panel_and_language_toggle(client: TestClient):
     blocked = client.get("/api/v1/admin/monitoring", headers=learner_headers)
     assert blocked.status_code == 403
 
+
+def test_vision_timeout_and_provider_fallback(monkeypatch):
+    import asyncio
+    import httpx
+    from app.core.config import Settings
+    from app.services import vision_service
+
+    s = Settings(
+        llm_provider="gemini",
+        gemini_api_key="AIza_test_key",
+        gemini_model="gemini-3.8-flash",
+        openrouter_api_key="sk-or-test-key",
+        vision_model="google/gemini-3.5-flash-lite",
+        llm_timeout_seconds=12.0,
+    )
+    monkeypatch.setattr(vision_service, "get_settings", lambda: s)
+
+    seen_calls = []
+
+    async def fake_post(self, url, headers=None, json=None):
+        model = json["model"]
+        seen_calls.append((url, model))
+        req = httpx.Request("POST", url)
+        # First model simulates ReadTimeout; second succeeds on OpenRouter or Gemini
+        if model == "gemini-3.8-flash":
+            raise httpx.ReadTimeout("timed out", request=req)
+        if model == "gemini-2.5-flash-lite":
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "message": {
+                                "content": '{"answer": "This is a network error dialog.", "visible_elements": ["Retry button"], "steps": ["Check Wi-Fi"], "suggested_follow_up": ["What is DNS?"]}'
+                            }
+                        }
+                    ]
+                },
+                request=req,
+            )
+        return httpx.Response(404, json={"error": {"message": "Model not found"}}, request=req)
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    result = asyncio.run(
+        vision_service.analyze_tech_image(
+            image_bytes=b"\xff\xd8\xff\xe0\x00\x10JFIF",
+            mime_type="image/jpeg",
+            question="Explain this screenshot",
+            language_code="en",
+        )
+    )
+    assert result["provider_mode"] == "external_vision_gemini"
+    assert "network error dialog" in result["answer"].lower()
+    assert seen_calls[0][1] == "gemini-3.8-flash"
+    assert seen_calls[1][1] == "gemini-2.5-flash-lite"
+
+
