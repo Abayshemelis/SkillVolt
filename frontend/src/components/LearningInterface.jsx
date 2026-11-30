@@ -26,7 +26,9 @@ import {
 } from "lucide-react";
 import { api, setToken } from "../services/api";
 import { useSpeech } from "../hooks/useSpeech";
+import { useTextEditor } from "../hooks/useTextEditor";
 import { getTranslations } from "../i18n/translations";
+import TextEditorToolbar from "./TextEditorToolbar";
 
 export default function LearningInterface({
   language,
@@ -50,7 +52,6 @@ export default function LearningInterface({
   const isAm = language === "am";
   const t = getTranslations(language);
   const [messages, setMessages] = useState([]);
-  const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [conversationId, setConversationId] = useState(null);
@@ -67,6 +68,8 @@ export default function LearningInterface({
 
   const fileInputRef = useRef(null);
   const messagesEndRef = useRef(null);
+  const textareaRef = useRef(null);
+  const editor = useTextEditor(textareaRef);
 
   const {
     sttSupported,
@@ -114,9 +117,9 @@ export default function LearningInterface({
 
   useEffect(() => {
     if (transcript) {
-      setInput(transcript);
+      editor.setText(transcript);
     }
-  }, [transcript]);
+  }, [transcript]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const applyAssistantResponse = (res, userContent, inputType = "text") => {
     if (res.conversation_id) {
@@ -191,7 +194,9 @@ export default function LearningInterface({
       }
       const spoken = res.transcript || "";
       setTranscript(spoken);
-      setInput(spoken);
+      if (spoken) {
+        editor.setText(spoken);
+      }
       applyAssistantResponse(res, spoken || (isAm ? "[ድምጽ ጥያቄ]" : "[Voice question]"), "voice");
     } catch (err) {
       setMessages((prev) => prev.filter((m) => m.id !== "pending-user"));
@@ -208,7 +213,7 @@ export default function LearningInterface({
   };
 
   const sendQuestion = async (textToSend, action = "explain") => {
-    const cleanText = (textToSend ?? input).trim();
+    const cleanText = (textToSend ?? editor.value).trim();
     if (!cleanText && !selectedImage) {
       setErrorMsg(
         isAm
@@ -236,7 +241,7 @@ export default function LearningInterface({
 
     setMessages((prev) => [...prev, userMessage]);
     if (!textToSend) {
-      setInput("");
+      editor.resetAfterSend();
     }
     setLoading(true);
 
@@ -982,6 +987,21 @@ export default function LearningInterface({
               </div>
             )}
 
+            <TextEditorToolbar
+              canUndo={editor.canUndo}
+              canRedo={editor.canRedo}
+              hasSelection={editor.hasSelection}
+              hasText={Boolean(editor.value)}
+              editorNotice={editor.editorNotice}
+              onUndo={editor.undo}
+              onRedo={editor.redo}
+              onCut={editor.cut}
+              onCopy={editor.copy}
+              onPaste={editor.paste}
+              onSelectAll={editor.selectAll}
+              onClear={editor.clear}
+            />
+
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -1054,15 +1074,14 @@ export default function LearningInterface({
               </button>
 
               <textarea
+                ref={textareaRef}
                 rows={1}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    sendQuestion();
-                  }
-                }}
+                value={editor.value}
+                onChange={editor.handleChange}
+                onSelect={editor.syncSelection}
+                onKeyUp={editor.syncSelection}
+                onMouseUp={editor.syncSelection}
+                onKeyDown={(e) => editor.handleKeyDown(e, () => sendQuestion())}
                 placeholder={
                   isTranscribing
                     ? isAm
