@@ -6,8 +6,31 @@ import Dashboard from "./components/Dashboard";
 import AdminPanel from "./components/AdminPanel";
 import { api } from "./services/api";
 
+// Map URL path <-> view name
+const PATH_TO_VIEW = {
+  "/": "landing",
+  "/learn": "learn",
+  "/topics": "topics",
+  "/dashboard": "dashboard",
+  "/admin": "admin",
+};
+const VIEW_TO_PATH = Object.fromEntries(
+  Object.entries(PATH_TO_VIEW).map(([p, v]) => [v, p])
+);
+const KNOWN_VIEWS = new Set(Object.values(PATH_TO_VIEW));
+
+/** Resolve the initial view from the current browser URL. */
+function viewFromPath(pathname) {
+  const clean = pathname.replace(/\/$/, "") || "/";
+  return PATH_TO_VIEW[clean] ?? null; // null = unknown → 404
+}
+
 export default function App() {
-  const [view, setView] = useState("landing"); // landing | learn | topics | dashboard | admin
+  const [view, setViewRaw] = useState(() => {
+    const fromPath = viewFromPath(window.location.pathname);
+    // If path is unknown we'll show 404; use "notfound" sentinel
+    return fromPath ?? "notfound";
+  });
   const [language, setLanguage] = useState("en");
   const [learningLevel, setLearningLevel] = useState("beginner");
   const [techTermMode, setTechTermMode] = useState("mixed");
@@ -15,6 +38,25 @@ export default function App() {
   const [resumeConversationId, setResumeConversationId] = useState(null);
   const [languages, setLanguages] = useState([]);
   const [user, setUser] = useState(null);
+
+  // Sync view → URL
+  const setView = (nextView) => {
+    setViewRaw(nextView);
+    const path = VIEW_TO_PATH[nextView] ?? "/";
+    if (window.location.pathname !== path) {
+      window.history.pushState({ view: nextView }, "", path);
+    }
+  };
+
+  // Handle browser back/forward
+  useEffect(() => {
+    const onPop = (e) => {
+      const v = e.state?.view ?? viewFromPath(window.location.pathname) ?? "notfound";
+      setViewRaw(v);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   useEffect(() => {
     api
@@ -46,6 +88,25 @@ export default function App() {
     setInitialQuestion("");
     setView("learn");
   };
+
+  if (view === "notfound") {
+    return (
+      <div className="h-screen flex flex-col items-center justify-center bg-slate-50 text-slate-700">
+        <div className="text-6xl font-extrabold text-emerald-600 mb-4">404</div>
+        <h1 className="text-2xl font-bold mb-2">Page Not Found</h1>
+        <p className="text-slate-500 mb-6">
+          The page you're looking for doesn't exist.
+        </p>
+        <button
+          type="button"
+          onClick={() => setView("landing")}
+          className="px-6 py-2.5 rounded-xl bg-emerald-600 text-white font-medium hover:bg-emerald-700 transition"
+        >
+          Go Home
+        </button>
+      </div>
+    );
+  }
 
   if (view === "admin") {
     return (

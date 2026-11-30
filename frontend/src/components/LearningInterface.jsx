@@ -14,6 +14,8 @@ import {
   LogOut,
   Mic,
   MicOff,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pencil,
   Plus,
   Send,
@@ -73,6 +75,24 @@ export default function LearningInterface({
   const [copiedMsgId, setCopiedMsgId] = useState(null);
   const [sharedMsgId, setSharedMsgId] = useState(null);
   const [shareText, setShareText] = useState("");
+
+  // Sidebar collapse state — persisted in localStorage
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem("skillvolt_sidebar") === "collapsed";
+    } catch {
+      return false;
+    }
+  });
+  const toggleSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("skillvolt_sidebar", next ? "collapsed" : "expanded");
+      } catch {}
+      return next;
+    });
+  };
 
   const fileInputRef = useRef(null);
   const messagesEndRef = useRef(null);
@@ -478,132 +498,252 @@ export default function LearningInterface({
   return (
     <div className="h-screen flex bg-slate-50 overflow-hidden">
       {/* Sidebar */}
-      <aside className="hidden md:flex md:w-72 flex-col bg-white border-r border-slate-200">
-        <div className="p-4 border-b border-slate-200 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={onBackHome}
-            className="flex items-center gap-2 text-slate-900 font-bold hover:text-emerald-700 transition"
-          >
-            <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center">
-              <Zap className="w-4 h-4" />
-            </div>
-            <span>SkillVolt</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleNewChat}
-            className="p-2 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition"
-            title={isAm ? "አዲስ ውይይት" : "New Chat"}
-          >
-            <Plus className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="p-3 space-y-1">
-          <button
-            type="button"
-            onClick={onOpenTopics}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
-          >
-            <BookOpen className="w-4 h-4 text-emerald-600" />
-            {t.topicsQuizzes}
-          </button>
-          {user && (
+      <aside
+        className={`hidden md:flex flex-col bg-white border-r border-slate-200 transition-all duration-200 ${
+          sidebarCollapsed ? "md:w-14" : "md:w-72"
+        }`}
+      >
+        {/* Sidebar header */}
+        <div
+          className={`p-3 border-b border-slate-200 flex items-center ${
+            sidebarCollapsed ? "justify-center" : "justify-between"
+          }`}
+        >
+          {!sidebarCollapsed && (
             <button
               type="button"
-              onClick={onOpenDashboard}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
+              onClick={onBackHome}
+              className="flex items-center gap-2 text-slate-900 font-bold hover:text-emerald-700 transition"
+              title={isAm ? "ወደ ቤት" : "Home"}
             >
-              <LayoutDashboard className="w-4 h-4 text-emerald-600" />
-              {t.learningDashboard}
-            </button>
-          )}
-          {user?.role === "admin" && (
-            <button
-              type="button"
-              onClick={onOpenAdmin}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
-            >
-              <Shield className="w-4 h-4 text-amber-600" />
-              {t.adminPanel}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onBackHome}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
-          >
-            <ArrowLeft className="w-4 h-4 text-slate-500" />
-            {t.backHome}
-          </button>
-        </div>
-
-        <div className="px-4 pt-3 pb-2 text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-          <History className="w-3.5 h-3.5" />
-          {t.history}
-        </div>
-
-        <div className="flex-1 overflow-y-auto px-3 space-y-1">
-          {!user ? (
-            <p className="text-xs text-slate-500 px-2 py-3 leading-relaxed">
-              {t.signInPrompt}
-            </p>
-          ) : conversations.length === 0 ? (
-            <p className="text-xs text-slate-500 px-2 py-3">
-              {t.noConversations}
-            </p>
-          ) : (
-            conversations.map((c) => (
-              <div
-                key={c.id}
-                onClick={() => loadConversation(c.id)}
-                className={`group flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-sm cursor-pointer transition ${
-                  conversationId === c.id
-                    ? "bg-emerald-50 text-emerald-900 font-medium"
-                    : "text-slate-700 hover:bg-slate-100"
-                }`}
-              >
-                <span className="truncate">{c.title}</span>
-                <button
-                  type="button"
-                  onClick={(e) => handleDeleteConversation(c.id, e)}
-                  className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-600 p-1"
-                  title="Delete"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+              <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <Zap className="w-4 h-4" />
               </div>
-            ))
+              <span>SkillVolt</span>
+            </button>
+          )}
+          {sidebarCollapsed && (
+            <button
+              type="button"
+              onClick={onBackHome}
+              className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center hover:bg-emerald-700 transition"
+              title={isAm ? "ወደ ቤት" : "Home"}
+            >
+              <Zap className="w-4 h-4" />
+            </button>
+          )}
+          {!sidebarCollapsed && (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={handleNewChat}
+                className="p-2 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition"
+                title={isAm ? "አዲስ ውይይት" : "New Chat"}
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={toggleSidebar}
+                className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 transition"
+                title={isAm ? "አሳጥር" : "Collapse sidebar"}
+                aria-label="Collapse sidebar"
+              >
+                <PanelLeftClose className="w-4 h-4" />
+              </button>
+            </div>
           )}
         </div>
 
-        <div className="p-3 border-t border-slate-200">
-          {user ? (
-            <div className="flex items-center justify-between gap-2 px-2 py-1.5">
-              <span className="text-xs font-medium text-slate-700 truncate">
-                {user.email}
-              </span>
+        {/* Collapsed: icon-only nav */}
+        {sidebarCollapsed ? (
+          <div className="flex flex-col items-center gap-1 p-2 flex-1">
+            {/* Expand button */}
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 transition"
+              title={isAm ? "አሳድግ" : "Expand sidebar"}
+              aria-label="Expand sidebar"
+            >
+              <PanelLeftOpen className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={handleNewChat}
+              className="p-2 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition"
+              title={isAm ? "አዲስ ውይይት" : "New Chat"}
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+            <div className="w-full h-px bg-slate-100 my-1" />
+            <button
+              type="button"
+              onClick={onOpenTopics}
+              className="p-2 rounded-lg text-slate-700 hover:bg-slate-100 transition"
+              title={t.topicsQuizzes}
+            >
+              <BookOpen className="w-4 h-4 text-emerald-600" />
+            </button>
+            {user && (
+              <button
+                type="button"
+                onClick={onOpenDashboard}
+                className="p-2 rounded-lg text-slate-700 hover:bg-slate-100 transition"
+                title={t.learningDashboard}
+              >
+                <LayoutDashboard className="w-4 h-4 text-emerald-600" />
+              </button>
+            )}
+            {user?.role === "admin" && (
+              <button
+                type="button"
+                onClick={onOpenAdmin}
+                className="p-2 rounded-lg text-slate-700 hover:bg-slate-100 transition"
+                title={t.adminPanel}
+              >
+                <Shield className="w-4 h-4 text-amber-600" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onBackHome}
+              className="p-2 rounded-lg text-slate-700 hover:bg-slate-100 transition"
+              title={t.backHome}
+            >
+              <ArrowLeft className="w-4 h-4 text-slate-500" />
+            </button>
+            <div className="flex-1" />
+            {/* User icon at bottom */}
+            {user ? (
               <button
                 type="button"
                 onClick={handleLogout}
-                className="text-xs text-slate-500 hover:text-rose-600 flex items-center gap-1"
+                className="p-2 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-slate-100 transition"
+                title={t.signOut}
               >
-                <LogOut className="w-3.5 h-3.5" />
-                {t.signOut}
+                <LogOut className="w-4 h-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowAuthModal(true)}
+                className="p-2 rounded-lg text-emerald-600 hover:bg-emerald-50 transition"
+                title={t.signInRegister}
+              >
+                <LogIn className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        ) : (
+          /* Expanded sidebar */
+          <>
+            <div className="p-3 space-y-1">
+              <button
+                type="button"
+                onClick={onOpenTopics}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
+              >
+                <BookOpen className="w-4 h-4 text-emerald-600 shrink-0" />
+                {t.topicsQuizzes}
+              </button>
+              {user && (
+                <button
+                  type="button"
+                  onClick={onOpenDashboard}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
+                >
+                  <LayoutDashboard className="w-4 h-4 text-emerald-600 shrink-0" />
+                  {t.learningDashboard}
+                </button>
+              )}
+              {user?.role === "admin" && (
+                <button
+                  type="button"
+                  onClick={onOpenAdmin}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
+                >
+                  <Shield className="w-4 h-4 text-amber-600 shrink-0" />
+                  {t.adminPanel}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onBackHome}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
+              >
+                <ArrowLeft className="w-4 h-4 text-slate-500 shrink-0" />
+                {t.backHome}
               </button>
             </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setShowAuthModal(true)}
-              className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-sm font-medium text-slate-700 transition"
-            >
-              <LogIn className="w-4 h-4 text-emerald-600" />
-              {t.signInRegister}
-            </button>
-          )}
-        </div>
+
+            <div className="px-4 pt-3 pb-2 text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+              <History className="w-3.5 h-3.5" />
+              {t.history}
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-3 space-y-1">
+              {!user ? (
+                <p className="text-xs text-slate-500 px-2 py-3 leading-relaxed">
+                  {t.signInPrompt}
+                </p>
+              ) : conversations.length === 0 ? (
+                <p className="text-xs text-slate-500 px-2 py-3">
+                  {t.noConversations}
+                </p>
+              ) : (
+                conversations.map((c) => (
+                  <div
+                    key={c.id}
+                    onClick={() => loadConversation(c.id)}
+                    className={`group flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-sm cursor-pointer transition ${
+                      conversationId === c.id
+                        ? "bg-emerald-50 text-emerald-900 font-medium"
+                        : "text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    <span className="truncate">{c.title}</span>
+                    <button
+                      type="button"
+                      onClick={(e) => handleDeleteConversation(c.id, e)}
+                      className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-600 p-1"
+                      title="Delete"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="p-3 border-t border-slate-200">
+              {user ? (
+                <div className="flex items-center justify-between gap-2 px-2 py-1.5">
+                  <span className="text-xs font-medium text-slate-700 truncate">
+                    {user.email}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="text-xs text-slate-500 hover:text-rose-600 flex items-center gap-1"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    {t.signOut}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowAuthModal(true)}
+                  className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-sm font-medium text-slate-700 transition"
+                >
+                  <LogIn className="w-4 h-4 text-emerald-600" />
+                  {t.signInRegister}
+                </button>
+              )}
+            </div>
+          </>
+        )}
       </aside>
 
       {/* Main Learning Area */}
