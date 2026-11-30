@@ -5,9 +5,11 @@ from __future__ import annotations
 import base64
 import io
 import logging
+import struct
 import subprocess
 import tempfile
 import threading
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -544,7 +546,29 @@ _ADDIS_TTS_VOICES = {
     "am": "am-hamen",
     "om": "om-bikila",
     "ti": "ti-berhane",
+    "sid": "sid-tigist",
 }
+
+
+def _unframe_addis_audio_stream(raw: bytes) -> bytes:
+    """Decode Addis Voices 2 length-prefixed framing ([4-byte BE len][bytes] ... [0])."""
+    if not raw or raw.startswith(b"ID3") or raw[:2] in {b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"}:
+        return raw
+
+    out = io.BytesIO()
+    offset = 0
+    total = len(raw)
+    while offset + 4 <= total:
+        (chunk_len,) = struct.unpack(">I", raw[offset : offset + 4])
+        offset += 4
+        if chunk_len == 0:
+            break
+        if offset + chunk_len > total:
+            # Fallback to raw if framing does not match
+            return raw if out.tell() == 0 else out.getvalue()
+        out.write(raw[offset : offset + chunk_len])
+        offset += chunk_len
+    return out.getvalue() if out.tell() > 0 else raw
 
 
 async def _synthesize_with_addis_tts(
@@ -564,6 +588,7 @@ async def _synthesize_with_addis_tts(
         "text": text[:2000],
         "language": language_code,
         "output_format": "mp3_44100",
+        "client_request_id": str(uuid.uuid4()),
     }
     if language_code in _ADDIS_TTS_VOICES:
         payload["voice_id"] = _ADDIS_TTS_VOICES[language_code]
@@ -593,18 +618,20 @@ async def _synthesize_with_addis_tts(
                         vid = items[0].get("voice_id") or items[0].get("id")
                         if vid:
                             payload["voice_id"] = vid
+                            payload["client_request_id"] = str(uuid.uuid4())
                             resp = await client.post(
                                 f"{base}/voice/generations/stream",
                                 headers=headers,
                                 json=payload,
                             )
             resp.raise_for_status()
-            if resp.content and len(resp.content) > 100:
-                media_type = resp.headers.get("content-type", "audio/mpeg").split(";")[0].strip()
-                return resp.content, media_type or "audio/mpeg", None
+            audio_bytes = _unframe_addis_audio_stream(resp.content)
+            if audio_bytes and len(audio_bytes) > 100:
+                return audio_bytes, "audio/mpeg", None
             return None, None, "Addis AI returned empty audio"
     except httpx.HTTPStatusError as exc:
-        reason = f"Addis AI TTS HTTP {exc.response.status_code}"
+        body = (exc.response.text or "")[:160]
+        reason = f"Addis AI TTS HTTP {exc.response.status_code}: {body}" if body else f"Addis AI TTS HTTP {exc.response.status_code}"
         logger.warning("%s for %s", reason, language_code)
         return None, None, reason
     except Exception as exc:
