@@ -7,46 +7,46 @@
   }
 }
 
-/* Dark Espresso Theme (#1C140E background + crisp white/warm foreground) */
+/* Dark Espresso Theme (#1C1612 background + crisp white/warm foreground) */
 html.theme-espresso {
   color-scheme: dark;
 }
 
 html.theme-espresso body,
 html.theme-espresso .bg-slate-50 {
-  background-color: #1c140e;
+  background-color: #1c1612;
   color: #ffffff;
 }
 
 html.theme-espresso .bg-gradient-to-b.from-amber-50\/70 {
-  background-image: linear-gradient(to bottom, #241a12, #1c140e, #150f0a);
-  background-color: #1c140e;
+  background-image: linear-gradient(to bottom, #241d18, #1c1612, #16110e);
+  background-color: #1c1612;
 }
 
 html.theme-espresso .bg-white,
 html.theme-espresso .bg-white\/80,
 html.theme-espresso .bg-white\/85,
 html.theme-espresso .focus\:bg-white:focus {
-  background-color: #261b14;
+  background-color: #261e19;
 }
 
 html.theme-espresso .bg-white\/85,
 html.theme-espresso .bg-white\/80 {
-  background-color: rgba(38, 27, 20, 0.92);
+  background-color: rgba(38, 30, 25, 0.92);
 }
 
 html.theme-espresso .bg-slate-100,
 html.theme-espresso .hover\:bg-slate-100:hover {
-  background-color: #33251b;
+  background-color: #332922;
 }
 
 html.theme-espresso .bg-slate-200,
 html.theme-espresso .hover\:bg-slate-200:hover {
-  background-color: #402f23;
+  background-color: #40342b;
 }
 
 html.theme-espresso .hover\:bg-slate-50:hover {
-  background-color: #302218;
+  background-color: #30261f;
 }
 
 html.theme-espresso .bg-slate-50\/50,
@@ -54,10 +54,10 @@ html.theme-espresso main .bg-slate-50,
 html.theme-espresso footer .bg-slate-50,
 html.theme-espresso .bg-white .bg-slate-50,
 html.theme-espresso [role="toolbar"].bg-slate-50 {
-  background-color: #160f0b;
+  background-color: #16110e;
 }
 
-/* Text colors on #1C140E / #261B14 surfaces */
+/* Text colors on #1C1612 / #261E19 surfaces */
 html.theme-espresso .text-slate-900 {
   color: #ffffff;
 }
@@ -91,7 +91,7 @@ html.theme-espresso .border-slate-200\/80,
 html.theme-espresso .border-slate-200\/90,
 html.theme-espresso .border-slate-100,
 html.theme-espresso .divide-slate-100 > * {
-  border-color: #3b2b20;
+  border-color: #3b3028;
 }
 
 /* Soft semantic callouts & badges */

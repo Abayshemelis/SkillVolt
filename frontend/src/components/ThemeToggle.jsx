@@ -7,7 +7,7 @@ export default function ThemeToggle({ theme, onToggle, className = "" }) {
     <button
       type="button"
       onClick={onToggle}
-      title={isDark ? "Switch to White (Light) theme" : "Switch to #1C140E (Dark) theme"}
+      title={isDark ? "Switch to White (Light) theme" : "Switch to #1C1612 (Dark) theme"}
       aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
       aria-pressed={isDark}
       className={`inline-flex items-center justify-center p-1.5 sm:p-2 rounded-lg border border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-700 transition shrink-0 ${className}`}
