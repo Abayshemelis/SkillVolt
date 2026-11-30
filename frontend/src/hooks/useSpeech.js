@@ -74,15 +74,12 @@ export function useSpeech(languageCode) {
     typeof MediaRecorder !== "undefined" &&
     !!navigator.mediaDevices?.getUserMedia;
 
-  const sttSupported =
-    languageCode === "am"
-      ? mediaRecorderSupported || Boolean(SpeechRecognitionAPI)
-      : Boolean(SpeechRecognitionAPI);
+  const sttSupported = mediaRecorderSupported || Boolean(SpeechRecognitionAPI);
 
   const ttsSupported =
     typeof window !== "undefined" && "speechSynthesis" in window;
 
-  const useServerAsr = languageCode === "am" && serverAsrEnabled && mediaRecorderSupported;
+  const useServerAsr = serverAsrEnabled && mediaRecorderSupported;
 
   const refreshVoiceCapability = useCallback(() => {
     if (!ttsSupported) {
@@ -221,6 +218,12 @@ export function useSpeech(languageCode) {
               languageCode === "am"
                 ? "ድምጽ አልተገኘም። እንደገና ይሞክሩ ወይም በጽሑፍ ይጻፉ።"
                 : "No speech detected. Please try speaking again or type your question."
+            );
+          } else if (event.error === "network") {
+            setSpeechError(
+              languageCode === "am"
+                ? "የአሳሹ የድምጽ አገልግሎት ኔትወርክ አልተገኘም። እባክዎ ጥያቄዎን በጽሑፍ ይጻፉ።"
+                : "Browser speech recognition service is unreachable (network error). Please try recording again or type your question."
             );
           } else {
             setSpeechError(

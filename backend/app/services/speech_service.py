@@ -355,29 +355,127 @@ def _transcribe_with_gemini(audio_bytes: bytes, mime_type: str, language_code: s
     )
 
 
+def _transcribe_with_addis_scribe(audio_bytes: bytes, mime_type: str, language_code: str) -> Optional[TranscriptionResult]:
+    """Transcribe Ethiopian languages via Addis Scribe STT when ADDIS_API_KEY is configured."""
+    settings = get_settings()
+    api_key = (settings.addis_api_key or "").strip()
+    if not api_key or language_code not in {"am", "om", "ti", "sid"}:
+        return None
+
+    base = settings.addis_base_url.rstrip("/")
+    if not base.endswith("/api/v1"):
+        base = f"{base}/api/v1"
+
+    ext = _suffix_for_mime(mime_type).lstrip(".") or "webm"
+    try:
+        with httpx.Client(timeout=20.0) as client:
+            resp = client.post(
+                f"{base}/scribe/transcribe",
+                headers={"x-api-key": api_key},
+                data={"language": language_code, "backend": "turbo"},
+                files={"audio": (f"recording.{ext}", audio_bytes, mime_type or "audio/webm")},
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            text = (
+                data.get("text")
+                or data.get("transcript")
+                or (data.get("data") or {}).get("text", "")
+                or ""
+            ).strip()
+            if text:
+                return TranscriptionResult(
+                    text=text,
+                    language=language_code,
+                    provider="addis_scribe",
+                )
+    except Exception as exc:
+        logger.warning("Addis Scribe STT failed for %s: %s", language_code, exc)
+    return None
+
+
+def _transcribe_with_whisper_en(wav_bytes: bytes) -> Optional[TranscriptionResult]:
+    """Transcribe English WAV audio locally using open-source Whisper when torch+transformers are installed."""
+    try:
+        import numpy as np
+        import torch
+        import wave
+        from transformers import pipeline
+    except Exception:
+        return None
+
+    with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
+        sample_rate = wf.getframerate()
+        n_channels = wf.getnchannels()
+        frames = wf.readframes(wf.getnframes())
+
+    audio = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
+    if n_channels > 1:
+        audio = audio.reshape(-1, n_channels).mean(axis=1)
+
+    global _whisper_en_pipe
+    if _whisper_en_pipe is None:
+        _whisper_en_pipe = pipeline(
+            "automatic-speech-recognition",
+            model="openai/whisper-tiny.en",
+            device=-1,
+        )
+    result = _whisper_en_pipe({"array": audio, "sampling_rate": sample_rate})
+    text = str(result.get("text", "")).strip()
+    if not text:
+        return None
+    return TranscriptionResult(text=text, language="en", provider="whisper-tiny.en")
+
+
+_whisper_en_pipe = None
+
+
 def transcribe_uploaded_audio(
     audio_bytes: bytes,
     content_type: str,
     language_code: str,
 ) -> TranscriptionResult:
-    """Convert uploaded browser audio and run Ethio-ASR (or Gemini audio fallback in cloud)."""
+    """Convert uploaded browser audio and run language-appropriate STT (Ethio-ASR, Whisper, Addis Scribe, or Gemini)."""
     if not server_asr_supports(language_code):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Server ASR is not enabled for this language. Provide a transcript or type your question.",
+            detail=f"Server speech recognition is not enabled for '{language_code}'. Please type your question.",
         )
 
+    lang_norm = language_code.lower()
     mime = (content_type or "audio/webm").lower().split(";")[0].strip()
-    if _asr_engine.available:
+
+    # 1. Amharic: local Ethio-ASR when torch+transformers are available
+    if lang_norm == "am" and _asr_engine.available:
         wav_bytes = _ffmpeg_to_wav_mono_16k(audio_bytes, suffix=_suffix_for_mime(mime))
         return _asr_engine.transcribe_wav_bytes(wav_bytes, language_code)
 
+    # 2. Local Ethiopian languages (om, ti, sid, am): try Addis Scribe STT first if ADDIS_API_KEY is set
+    if lang_norm in {"am", "om", "ti", "sid"}:
+        addis_res = _transcribe_with_addis_scribe(audio_bytes, mime, lang_norm)
+        if addis_res is not None:
+            return addis_res
+
+    # 3. Gemini Audio ASR (supports en, am, om, ti, sid when GEMINI_API_KEY is set)
     if _gemini_asr_available():
-        return _transcribe_with_gemini(audio_bytes, mime, language_code)
+        return _transcribe_with_gemini(audio_bytes, mime, lang_norm)
+
+    # 4. English local Whisper fallback if torch+transformers are installed
+    if lang_norm == "en" and _asr_engine.available:
+        try:
+            wav_bytes = _ffmpeg_to_wav_mono_16k(audio_bytes, suffix=_suffix_for_mime(mime))
+            whisper_res = _transcribe_with_whisper_en(wav_bytes)
+            if whisper_res is not None:
+                return whisper_res
+        except Exception as exc:
+            logger.warning("Local Whisper EN STT failed: %s", exc)
 
     raise HTTPException(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        detail="Amharic server speech recognition is not installed. Run: pip install -r backend/requirements-asr.txt — or type your question.",
+        detail=(
+            f"Speech-to-text for '{lang_norm}' is currently unavailable "
+            "(no reachable ASR provider for this language). Please type your question instead."
+        ),
     )
 
 
@@ -552,23 +650,26 @@ def get_speech_capabilities(language_code: str) -> Dict[str, Any]:
     asr_status = _asr_engine.status()
     configured = server_asr_supports(language_code)
     ethio_ready = bool(asr_status["dependencies_installed"] or asr_status["model_loaded"])
-    cloud_ready = _gemini_asr_available()
+    cloud_ready = _gemini_asr_available() or (
+        bool((get_settings().addis_api_key or "").strip())
+        and lang.code in {"am", "om", "ti", "sid"}
+    )
     uses_server = configured and (ethio_ready or cloud_ready)
     asr_mode = (
         "server_ethio_asr"
-        if (configured and ethio_ready)
-        else ("server_gemini_asr" if (configured and cloud_ready) else "browser_web_speech_api")
+        if (lang.code == "am" and ethio_ready)
+        else ("server_whisper_en" if (lang.code == "en" and ethio_ready) else ("server_cloud_asr" if cloud_ready else "browser_web_speech_api"))
     )
     return {
         "language": lang.code,
         "speech_locale": lang.speech_locale,
         "voice_supported": lang.voice_supported,
         "asr_mode": asr_mode,
-        "tts_mode": "edge_tts_and_browser",
+        "tts_mode": "addis_edge_and_mms_tts",
         "fallback": "text",
         "server_asr_configured": configured,
         "server_asr_enabled": uses_server,
         "server_asr_ready": uses_server,
-        "asr": asr_status if configured else None,
+        "asr": asr_status if (configured and lang.code == "am") else None,
         "recommended_client_mode": "media_recorder_upload" if uses_server else "browser_stt",
     }

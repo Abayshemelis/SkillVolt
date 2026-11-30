@@ -61,7 +61,7 @@ class Settings(BaseSettings):
     asr_provider: str = "ethio"
     asr_model_id: str = "badrex/Ethio-ASR-amharic"
     asr_device: str = "cpu"
-    asr_languages: str = "am"
+    asr_languages: str = "en,am,om,ti,sid"
 
     @property
     def is_production(self) -> bool:
