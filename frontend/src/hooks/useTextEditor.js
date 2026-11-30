@@ -1,7 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const DRAFT_STORAGE_KEY = "skillvolt_draft_input";
+const PROMPT_HISTORY_KEY = "skillvolt_prompt_history";
 const MAX_HISTORY = 100;
+const MAX_SENT_PROMPTS = 30;
+
+function loadPromptHistory() {
+  try {
+    const raw = localStorage.getItem(PROMPT_HISTORY_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string" && x.trim()) : [];
+  } catch {
+    return [];
+  }
+}
 
 export function useTextEditor(textareaRef) {
   const initialDraft = (() => {
@@ -18,6 +30,9 @@ export function useTextEditor(textareaRef) {
   const [index, setIndex] = useState(0);
   const [hasSelection, setHasSelection] = useState(false);
   const [editorNotice, setEditorNotice] = useState("");
+  const [sentPrompts, setSentPrompts] = useState(loadPromptHistory);
+  const promptCursorRef = useRef(-1);
+  const draftBeforeBrowseRef = useRef("");
 
   const historyRef = useRef(history);
   const indexRef = useRef(index);
@@ -199,7 +214,21 @@ export function useTextEditor(textareaRef) {
     showNotice("Cleared (Undo to restore)");
   }, [pushSnapshot, restoreSelection, showNotice, value]);
 
-  const resetAfterSend = useCallback(() => {
+  const resetAfterSend = useCallback((sentText = "") => {
+    const cleanSent = sentText.trim();
+    if (cleanSent) {
+      setSentPrompts((prev) => {
+        const next = [...prev.filter((p) => p !== cleanSent), cleanSent].slice(-MAX_SENT_PROMPTS);
+        try {
+          localStorage.setItem(PROMPT_HISTORY_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    }
+    promptCursorRef.current = -1;
+    draftBeforeBrowseRef.current = "";
     const empty = [{ text: "", start: 0, end: 0 }];
     historyRef.current = empty;
     indexRef.current = 0;
@@ -212,6 +241,21 @@ export function useTextEditor(textareaRef) {
       // ignore
     }
   }, []);
+
+  const cyclePreviousPrompt = useCallback(() => {
+    if (!sentPrompts.length) return;
+    if (promptCursorRef.current === -1) {
+      draftBeforeBrowseRef.current = value;
+      promptCursorRef.current = sentPrompts.length - 1;
+    } else if (promptCursorRef.current > 0) {
+      promptCursorRef.current -= 1;
+    } else {
+      promptCursorRef.current = sentPrompts.length - 1;
+    }
+    const recalled = sentPrompts[promptCursorRef.current];
+    pushSnapshot(recalled, recalled.length, recalled.length);
+    restoreSelection(recalled.length, recalled.length);
+  }, [pushSnapshot, restoreSelection, sentPrompts, value]);
 
   const handleKeyDown = useCallback(
     (e, onSubmit) => {
@@ -228,12 +272,40 @@ export function useTextEditor(textareaRef) {
         redo();
         return;
       }
+      if (e.key === "ArrowUp" && !mod && !e.shiftKey && sentPrompts.length > 0) {
+        const el = textareaRef.current;
+        const pos = el?.selectionStart ?? 0;
+        if (!value || !value.slice(0, pos).includes("\n")) {
+          e.preventDefault();
+          cyclePreviousPrompt();
+          return;
+        }
+      }
+      if (e.key === "ArrowDown" && !mod && !e.shiftKey && promptCursorRef.current !== -1) {
+        const el = textareaRef.current;
+        const pos = el?.selectionEnd ?? value.length;
+        if (!value.slice(pos).includes("\n")) {
+          e.preventDefault();
+          if (promptCursorRef.current < sentPrompts.length - 1) {
+            promptCursorRef.current += 1;
+            const nextPrompt = sentPrompts[promptCursorRef.current];
+            pushSnapshot(nextPrompt, nextPrompt.length, nextPrompt.length);
+            restoreSelection(nextPrompt.length, nextPrompt.length);
+          } else {
+            promptCursorRef.current = -1;
+            const draft = draftBeforeBrowseRef.current;
+            pushSnapshot(draft, draft.length, draft.length);
+            restoreSelection(draft.length, draft.length);
+          }
+          return;
+        }
+      }
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
         if (onSubmit) onSubmit();
       }
     },
-    [redo, undo]
+    [cyclePreviousPrompt, pushSnapshot, redo, restoreSelection, sentPrompts, textareaRef, undo, value]
   );
 
   return {
@@ -250,6 +322,8 @@ export function useTextEditor(textareaRef) {
     selectAll,
     clear,
     resetAfterSend,
+    cyclePreviousPrompt,
+    hasPromptHistory: sentPrompts.length > 0,
     canUndo,
     canRedo,
     hasSelection,

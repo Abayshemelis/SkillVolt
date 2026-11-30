@@ -3,6 +3,7 @@ import {
   CheckSquare,
   ClipboardPaste,
   Copy,
+  History,
   Redo2,
   Scissors,
   Trash2,
@@ -14,6 +15,7 @@ export default function TextEditorToolbar({
   canRedo,
   hasSelection,
   hasText,
+  hasPromptHistory,
   editorNotice,
   onUndo,
   onRedo,
@@ -22,6 +24,7 @@ export default function TextEditorToolbar({
   onPaste,
   onSelectAll,
   onClear,
+  onPreviousPrompt,
 }) {
   const isMac =
     typeof navigator !== "undefined" &&
@@ -105,6 +108,17 @@ export default function TextEditorToolbar({
           className={btnBase}
         >
           <CheckSquare className="w-3.5 h-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={onPreviousPrompt}
+          disabled={!hasPromptHistory}
+          title="Load previous prompt (ArrowUp)"
+          aria-label="Previous prompt"
+          className={btnBase}
+        >
+          <History className="w-3.5 h-3.5" />
         </button>
 
         <button

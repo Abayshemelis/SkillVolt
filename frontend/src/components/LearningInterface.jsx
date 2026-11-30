@@ -242,7 +242,7 @@ export default function LearningInterface({
 
     setMessages((prev) => [...prev, userMessage]);
     if (!textToSend) {
-      editor.resetAfterSend();
+      editor.resetAfterSend(cleanText);
     }
     setLoading(true);
 
@@ -1007,6 +1007,7 @@ export default function LearningInterface({
               canRedo={editor.canRedo}
               hasSelection={editor.hasSelection}
               hasText={Boolean(editor.value)}
+              hasPromptHistory={editor.hasPromptHistory}
               editorNotice={editor.editorNotice}
               onUndo={editor.undo}
               onRedo={editor.redo}
@@ -1015,6 +1016,7 @@ export default function LearningInterface({
               onPaste={editor.paste}
               onSelectAll={editor.selectAll}
               onClear={editor.clear}
+              onPreviousPrompt={editor.cyclePreviousPrompt}
             />
 
             <form
