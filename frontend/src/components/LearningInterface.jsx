@@ -12,6 +12,7 @@ import {
   LogOut,
   Mic,
   MicOff,
+  Pencil,
   Plus,
   Send,
   Shield,
@@ -684,17 +685,31 @@ export default function LearningInterface({
               }`}
             >
               {msg.sender === "user" ? (
-                <div className="bg-emerald-600 text-white rounded-2xl rounded-br-sm px-4 py-3 max-w-[85%] shadow-xs">
-                  {msg.imagePreview && (
-                    <img
-                      src={msg.imagePreview}
-                      alt="Uploaded screenshot"
-                      className="max-h-48 rounded-lg mb-2 border border-emerald-400/40"
-                    />
-                  )}
-                  <p className="text-sm sm:text-base whitespace-pre-wrap">
-                    {msg.content}
-                  </p>
+                <div className="group flex items-end gap-1.5 max-w-[85%]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      editor.setText(msg.content);
+                      requestAnimationFrame(() => textareaRef.current?.focus());
+                    }}
+                    title="Edit and reuse this question"
+                    aria-label="Edit message"
+                    className="opacity-70 sm:opacity-0 group-hover:opacity-100 focus:opacity-100 p-1.5 rounded-lg text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 transition shrink-0"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                  <div className="bg-emerald-600 text-white rounded-2xl rounded-br-sm px-4 py-3 shadow-xs">
+                    {msg.imagePreview && (
+                      <img
+                        src={msg.imagePreview}
+                        alt="Uploaded screenshot"
+                        className="max-h-48 rounded-lg mb-2 border border-emerald-400/40"
+                      />
+                    )}
+                    <p className="text-sm sm:text-base whitespace-pre-wrap">
+                      {msg.content}
+                    </p>
+                  </div>
                 </div>
               ) : (
                 <div className="bg-white border border-slate-200 rounded-2xl rounded-bl-sm p-4 sm:p-5 max-w-[92%] shadow-xs space-y-3.5">
