@@ -777,17 +777,8 @@ export default function LearningInterface({
                       aria-label="Share message"
                       className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium hover:text-slate-700 hover:bg-slate-100 transition"
                     >
-                      {sharedMsgId === msg.id ? (
-                        <>
-                          <Check className="w-3 h-3 text-emerald-600" />
-                          <span className="text-emerald-700">Copied to share</span>
-                        </>
-                      ) : (
-                        <>
-                          <Share2 className="w-3 h-3" />
-                          <span>Share</span>
-                        </>
-                      )}
+                      <Share2 className="w-3 h-3" />
+                      <span>Share</span>
                     </button>
                   </div>
                 </div>
