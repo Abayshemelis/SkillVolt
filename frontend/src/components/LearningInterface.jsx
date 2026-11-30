@@ -33,6 +33,7 @@ import { useSpeech } from "../hooks/useSpeech";
 import { useTextEditor } from "../hooks/useTextEditor";
 import { getTranslations } from "../i18n/translations";
 import TextEditorToolbar from "./TextEditorToolbar";
+import ShareModal from "./ShareModal";
 
 export default function LearningInterface({
   language,
@@ -71,6 +72,7 @@ export default function LearningInterface({
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [copiedMsgId, setCopiedMsgId] = useState(null);
   const [sharedMsgId, setSharedMsgId] = useState(null);
+  const [shareText, setShareText] = useState("");
 
   const fileInputRef = useRef(null);
   const messagesEndRef = useRef(null);
@@ -466,25 +468,11 @@ export default function LearningInterface({
     }
   };
 
-  const handleShareMessage = async (msg) => {
+  const handleShareMessage = (msg) => {
     const text = `${formatMessageForCopyOrShare(msg)}\n\n— Shared via SkillVolt`;
-    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-      try {
-        await navigator.share({ title: "SkillVolt Tech Learning", text });
-        setSharedMsgId(msg.id);
-        setTimeout(() => setSharedMsgId((id) => (id === msg.id ? null : id)), 2000);
-        return;
-      } catch (err) {
-        if (err?.name === "AbortError") return;
-      }
-    }
-    try {
-      await navigator.clipboard.writeText(text);
-      setSharedMsgId(msg.id);
-      setTimeout(() => setSharedMsgId((id) => (id === msg.id ? null : id)), 2000);
-    } catch {
-      setErrorMsg("Sharing is unavailable here. Please copy the message manually.");
-    }
+    setShareText(text);
+    setSharedMsgId(msg.id);
+    setTimeout(() => setSharedMsgId((id) => (id === msg.id ? null : id)), 2000);
   };
 
   return (
@@ -1271,6 +1259,8 @@ export default function LearningInterface({
           </div>
         </footer>
       </div>
+
+      <ShareModal text={shareText} onClose={() => setShareText("")} />
 
       {/* Optional Sign-In / Register Modal */}
       {showAuthModal && (
