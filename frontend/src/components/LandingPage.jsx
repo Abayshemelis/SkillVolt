@@ -58,27 +58,27 @@ export default function LandingPage({
     <div className="min-h-screen bg-gradient-to-b from-amber-50/70 via-white to-slate-50">
       {/* Header */}
       <header className="border-b border-slate-200/80 bg-white/80 backdrop-blur-sm sticky top-0 z-20">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm">
-              <Zap className="w-5 h-5" />
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm">
+              <Zap className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div>
-              <span className="font-bold text-lg tracking-tight text-slate-900">
+              <span className="font-bold text-base sm:text-lg tracking-tight text-slate-900">
                 SkillVolt
               </span>
-              <span className="hidden sm:inline-block ml-2 text-xs font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <span className="hidden md:inline-block ml-2 text-xs font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                 AI Tech Tutor
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
             <select
               aria-label="Select explanation language"
               value={language}
               onChange={(e) => onLanguageChange(e.target.value)}
-              className="bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              className="max-w-[110px] sm:max-w-none truncate bg-slate-100 border border-slate-200 rounded-lg px-2 sm:px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             >
               {(languages.length > 0
                 ? languages.filter((l) => l.is_active)
@@ -101,25 +101,31 @@ export default function LandingPage({
             <button
               type="button"
               onClick={onOpenTopics}
-              className="hidden sm:inline-flex items-center gap-1.5 text-sm font-medium text-slate-700 hover:text-emerald-700 px-3 py-1.5"
+              title={t.topicsQuizzes}
+              aria-label={t.topicsQuizzes}
+              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-slate-700 hover:text-emerald-700 px-2 sm:px-3 py-1.5 rounded-lg hover:bg-slate-100 transition shrink-0"
             >
               <BookOpen className="w-4 h-4" />
-              {t.topicsQuizzes}
+              <span className="hidden sm:inline">{t.topicsQuizzes}</span>
             </button>
             {user && (
               <button
                 type="button"
                 onClick={onOpenDashboard}
-                className="hidden sm:inline-flex items-center gap-1.5 text-sm font-medium text-slate-700 hover:text-emerald-700 px-3 py-1.5"
+                title={t.dashboard}
+                aria-label={t.dashboard}
+                className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-slate-700 hover:text-emerald-700 px-2 sm:px-3 py-1.5 rounded-lg hover:bg-slate-100 transition shrink-0"
               >
                 <LayoutDashboard className="w-4 h-4" />
-                {t.dashboard}
+                <span className="hidden sm:inline">{t.dashboard}</span>
               </button>
             )}
             {user?.role === "admin" && (
               <button
                 type="button"
                 onClick={onOpenAdmin}
+                title="Admin"
+                aria-label="Admin"
                 className="hidden md:inline-flex items-center gap-1.5 text-sm font-medium text-slate-700 hover:text-emerald-700 px-3 py-1.5"
               >
                 <Shield className="w-4 h-4" />
@@ -129,7 +135,7 @@ export default function LandingPage({
             <button
               type="button"
               onClick={() => onStartLearning()}
-              className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold px-4 py-2 rounded-xl shadow-xs transition"
+              className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold px-3 sm:px-4 py-2 rounded-xl shadow-xs transition whitespace-nowrap shrink-0"
             >
               {t.startLearning}
               <ArrowRight className="w-4 h-4" />

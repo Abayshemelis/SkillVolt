@@ -123,6 +123,17 @@ export default function LearningInterface({
   }, [messages, loading]);
 
   useEffect(() => {
+    if (!mobileSidebarOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") {
+        setMobileSidebarOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileSidebarOpen]);
+
+  useEffect(() => {
     if (!isListening) {
       setRecordingSeconds(0);
       return undefined;
@@ -506,13 +517,24 @@ export default function LearningInterface({
           <button
             type="button"
             onClick={() => {
+              handleNewChat();
+              closeIfDrawer();
+            }}
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition mb-1.5"
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            <span className="truncate">{t.newChat}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               closeIfDrawer();
               onOpenTopics();
             }}
             className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
           >
             <BookOpen className="w-4 h-4 text-emerald-600 shrink-0" />
-            {t.topicsQuizzes}
+            <span className="truncate">{t.topicsQuizzes}</span>
           </button>
           {user && (
             <button
@@ -524,7 +546,7 @@ export default function LearningInterface({
               className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
             >
               <LayoutDashboard className="w-4 h-4 text-emerald-600 shrink-0" />
-              {t.learningDashboard}
+              <span className="truncate">{t.learningDashboard}</span>
             </button>
           )}
           {user?.role === "admin" && (
@@ -537,7 +559,7 @@ export default function LearningInterface({
               className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
             >
               <Shield className="w-4 h-4 text-amber-600 shrink-0" />
-              {t.adminPanel}
+              <span className="truncate">{t.adminPanel}</span>
             </button>
           )}
           <button
@@ -549,7 +571,7 @@ export default function LearningInterface({
             className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
           >
             <ArrowLeft className="w-4 h-4 text-slate-500 shrink-0" />
-            {t.backHome}
+            <span className="truncate">{t.backHome}</span>
           </button>
         </div>
 
@@ -632,7 +654,7 @@ export default function LearningInterface({
   };
 
   return (
-    <div className="h-screen flex bg-slate-50 overflow-hidden">
+    <div className="h-screen supports-[height:100dvh]:h-[100dvh] flex bg-slate-50 overflow-hidden">
       {/* Mobile / narrow-window drawer */}
       {mobileSidebarOpen && (
         <>
@@ -655,28 +677,15 @@ export default function LearningInterface({
                 </div>
                 <span>SkillVolt</span>
               </button>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleNewChat();
-                    setMobileSidebarOpen(false);
-                  }}
-                  className="p-2 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition"
-                  title={isAm ? "አዲስ ውይይት" : "New Chat"}
-                >
-                  <Plus className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMobileSidebarOpen(false)}
-                  className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 transition"
-                  title={isAm ? "ዝጋ" : "Close sidebar"}
-                  aria-label="Close sidebar"
-                >
-                  <PanelLeftClose className="w-4 h-4" />
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setMobileSidebarOpen(false)}
+                className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 transition"
+                title={isAm ? "ዝጋ" : "Close sidebar"}
+                aria-label="Close sidebar"
+              >
+                <PanelLeftClose className="w-4 h-4" />
+              </button>
             </div>
             {renderExpandedSidebarBody(() => setMobileSidebarOpen(false))}
           </aside>
@@ -719,25 +728,15 @@ export default function LearningInterface({
             </button>
           )}
           {!sidebarCollapsed && (
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={handleNewChat}
-                className="p-2 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition"
-                title={isAm ? "አዲስ ውይይት" : "New Chat"}
-              >
-                <Plus className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={toggleSidebar}
-                className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 transition"
-                title={isAm ? "አሳጥር" : "Collapse sidebar"}
-                aria-label="Collapse sidebar"
-              >
-                <PanelLeftClose className="w-4 h-4" />
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 transition"
+              title={isAm ? "አሳጥር" : "Collapse sidebar"}
+              aria-label="Collapse sidebar"
+            >
+              <PanelLeftClose className="w-4 h-4" />
+            </button>
           )}
         </div>
 
@@ -830,8 +829,8 @@ export default function LearningInterface({
       {/* Main Learning Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Controls Bar */}
-        <header className="bg-white border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 md:hidden">
+        <header className="bg-white border-b border-slate-200 px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 md:hidden shrink-0">
             <button
               type="button"
               onClick={() => setMobileSidebarOpen(true)}
@@ -850,17 +849,21 @@ export default function LearningInterface({
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
-            <span className="font-bold text-slate-900">SkillVolt</span>
+            <span className="font-bold text-slate-900 text-sm sm:text-base">
+              SkillVolt
+            </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5 min-w-0">
             {/* Language Selector (FR-04, FR-17) */}
-            <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
-              <span>{t.languageLabel}</span>
+            <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600 min-w-0">
+              <span className="hidden lg:inline">{t.languageLabel}</span>
               <select
+                aria-label={t.languageLabel}
+                title={t.languageLabel}
                 value={language}
                 onChange={(e) => onLanguageChange(e.target.value)}
-                className="bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="max-w-[115px] sm:max-w-[170px] lg:max-w-none truncate bg-slate-100 border border-slate-200 rounded-lg px-2 sm:px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
                 {(languages.length > 0
                   ? languages.filter((l) => l.is_active)
@@ -883,12 +886,14 @@ export default function LearningInterface({
             </label>
 
             {/* Learning Level Selector (FR-38 to FR-41) */}
-            <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
-              <span>{t.levelLabel}</span>
+            <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600 min-w-0">
+              <span className="hidden lg:inline">{t.levelLabel}</span>
               <select
+                aria-label={t.levelLabel}
+                title={t.levelLabel}
                 value={learningLevel}
                 onChange={(e) => onLearningLevelChange(e.target.value)}
-                className="bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="max-w-[105px] sm:max-w-[140px] lg:max-w-none truncate bg-slate-100 border border-slate-200 rounded-lg px-2 sm:px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
                 <option value="beginner">{t.levelBeginner}</option>
                 <option value="intermediate">{t.levelIntermediate}</option>
@@ -897,12 +902,14 @@ export default function LearningInterface({
             </label>
 
             {/* Technical Term Mode (FR-21, FR-22) */}
-            <label className="hidden sm:flex items-center gap-1.5 text-xs font-medium text-slate-600">
-              <span>{t.termsLabel}</span>
+            <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600 min-w-0">
+              <span className="hidden lg:inline">{t.termsLabel}</span>
               <select
+                aria-label={t.termsLabel}
+                title={t.termsLabel}
                 value={techTermMode}
                 onChange={(e) => onTechTermModeChange(e.target.value)}
-                className="bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="max-w-[120px] sm:max-w-[180px] lg:max-w-none truncate bg-slate-100 border border-slate-200 rounded-lg px-2 sm:px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
                 <option value="mixed">{t.termsMixed}</option>
                 <option value="english">{t.termsEnglish}</option>
@@ -910,36 +917,28 @@ export default function LearningInterface({
               </select>
             </label>
           </div>
-
-          <button
-            type="button"
-            onClick={handleNewChat}
-            className="md:hidden text-xs font-semibold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-lg"
-          >
-            {t.newChat}
-          </button>
         </header>
 
         {/* Messages Area */}
-        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 space-y-5">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-6 py-4 sm:py-6 space-y-4 sm:space-y-5">
           {messages.length === 0 && (
-            <div className="max-w-2xl mx-auto text-center py-10">
+            <div className="max-w-2xl mx-auto text-center py-6 sm:py-10 px-1">
               <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto mb-4">
                 <Sparkles className="w-6 h-6" />
               </div>
-              <h2 className="text-xl font-bold text-slate-900">
+              <h2 className="text-lg sm:text-xl font-bold text-slate-900">
                 {t.emptyTitle}
               </h2>
-              <p className="mt-2 text-sm text-slate-600">
+              <p className="mt-2 text-xs sm:text-sm text-slate-600">
                 {t.emptySubtitle}
               </p>
-              <div className="mt-6 flex flex-wrap justify-center gap-2">
+              <div className="mt-5 sm:mt-6 flex flex-wrap justify-center gap-2">
                 {t.starterQuestions.map((q) => (
                   <button
                     key={q}
                     type="button"
                     onClick={() => sendQuestion(q)}
-                    className="text-xs sm:text-sm px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/50 text-slate-700 transition"
+                    className="max-w-full text-xs sm:text-sm px-3 sm:px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/50 text-slate-700 transition text-left sm:text-center break-words"
                   >
                     {q}
                   </button>
@@ -956,16 +955,16 @@ export default function LearningInterface({
               }`}
             >
               {msg.sender === "user" ? (
-                <div className="group flex flex-col items-end gap-1 max-w-[85%]">
-                  <div className="bg-emerald-600 text-white rounded-2xl rounded-br-sm px-4 py-3 shadow-xs">
+                <div className="group flex flex-col items-end gap-1 max-w-[90%] sm:max-w-[85%] min-w-0">
+                  <div className="bg-emerald-600 text-white rounded-2xl rounded-br-sm px-3.5 sm:px-4 py-2.5 sm:py-3 shadow-xs max-w-full break-words">
                     {msg.imagePreview && (
                       <img
                         src={msg.imagePreview}
                         alt="Uploaded screenshot"
-                        className="max-h-48 rounded-lg mb-2 border border-emerald-400/40"
+                        className="max-w-full max-h-48 object-contain rounded-lg mb-2 border border-emerald-400/40"
                       />
                     )}
-                    <p className="text-sm sm:text-base whitespace-pre-wrap">
+                    <p className="text-sm sm:text-base whitespace-pre-wrap break-words">
                       {msg.content}
                     </p>
                   </div>
@@ -1015,7 +1014,7 @@ export default function LearningInterface({
                   </div>
                 </div>
               ) : (
-                <div className="bg-white border border-slate-200 rounded-2xl rounded-bl-sm p-4 sm:p-5 max-w-[92%] shadow-xs space-y-3.5">
+                <div className="bg-white border border-slate-200 rounded-2xl rounded-bl-sm p-3.5 sm:p-5 max-w-[96%] sm:max-w-[92%] min-w-0 shadow-xs space-y-3.5 break-words">
                   {msg.providerError && (
                     <div className="flex items-start gap-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
                       <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
@@ -1274,7 +1273,7 @@ export default function LearningInterface({
         )}
 
         {/* Input Composer */}
-        <footer className="bg-white border-t border-slate-200 px-4 py-3">
+        <footer className="bg-white border-t border-slate-200 px-3 sm:px-4 py-2.5 sm:py-3">
           <div className="max-w-3xl mx-auto">
             {(isListening || isTranscribing) && (
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs sm:text-sm text-rose-900">
@@ -1465,7 +1464,7 @@ export default function LearningInterface({
                           : "Listening... speak your question"
                       : t.placeholder
                 }
-                className="flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3.5 py-2.5 text-sm sm:text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="flex-1 min-w-0 resize-none rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3 sm:px-3.5 py-2.5 text-sm sm:text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
 
               <button

@@ -35,9 +35,9 @@ export default function TextEditorToolbar({
     "inline-flex items-center justify-center p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-35 disabled:pointer-events-none transition";
 
   return (
-    <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1">
+    <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 px-0.5 sm:px-1">
       <div
-        className="flex flex-wrap items-center gap-0.5 bg-slate-50 border border-slate-200/80 rounded-xl px-1.5 py-1"
+        className="flex flex-wrap items-center gap-0.5 max-w-full bg-slate-50 border border-slate-200/80 rounded-xl px-1 sm:px-1.5 py-1"
         role="toolbar"
         aria-label="Text editing toolbar"
       >
