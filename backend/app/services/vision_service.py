@@ -10,6 +10,89 @@ from app.core.config import get_settings
 from app.services.languages import get_language
 
 
+def _format_vision_error(exc: Exception) -> str:
+    """Format a safe, actionable summary of an external vision API failure."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        detail = f"HTTPStatusError {exc.response.status_code}"
+        try:
+            body = exc.response.json()
+            if isinstance(body, list) and body:
+                body = body[0]
+            err_msg = body.get("error", {}).get("message", "") if isinstance(body, dict) else ""
+            if err_msg:
+                detail = f"{detail}: {err_msg[:140]}"
+        except Exception:
+            pass
+        return detail
+    return type(exc).__name__
+
+
+def _vision_model_candidates(provider: str, primary_model: str) -> list[str]:
+    """Return deduplicated vision model candidates for the given provider."""
+    if provider == "gemini":
+        candidates = [primary_model, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
+    elif provider == "openrouter":
+        candidates = [primary_model, "google/gemini-2.5-flash", "google/gemini-2.0-flash-001", "openai/gpt-4o-mini"]
+    elif provider == "openai":
+        candidates = [primary_model, "gpt-4o-mini"]
+    else:
+        candidates = [primary_model]
+    seen = set()
+    return [m for m in candidates if m and not (m in seen or seen.add(m))]
+
+
+async def _call_vision_provider(
+    *,
+    base_url: str,
+    api_key: str,
+    models: list[str],
+    system_prompt: str,
+    clean_question: str,
+    data_url: str,
+    timeout: float,
+) -> str:
+    """Try vision models in order for a provider, returning raw response text."""
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    last_exc: Optional[Exception] = None
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        for model in models:
+            payload = {
+                "model": model,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": clean_question},
+                            {"type": "image_url", "image_url": {"url": data_url}},
+                        ],
+                    },
+                ],
+                "temperature": 0.3,
+                "max_tokens": 1200,
+            }
+            try:
+                resp = await client.post(
+                    f"{base_url}/chat/completions",
+                    headers=headers,
+                    json=payload,
+                )
+                resp.raise_for_status()
+                return resp.json()["choices"][0]["message"]["content"]
+            except httpx.HTTPStatusError as exc:
+                last_exc = exc
+                # Retry next candidate on model/endpoint/rate-limit errors; stop on auth errors
+                if exc.response.status_code in {401, 403}:
+                    raise
+                continue
+    if last_exc is not None:
+        raise last_exc
+    raise RuntimeError("No vision model candidates available")
+
+
 async def analyze_tech_image(
     image_bytes: bytes,
     mime_type: str,
@@ -41,37 +124,19 @@ async def analyze_tech_image(
             "Return valid JSON with keys: answer (string), visible_elements (list of strings), "
             "steps (list of strings), suggested_follow_up (list of strings)."
         )
-        payload = {
-            "model": llm["vision_model"],
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": clean_question},
-                        {"type": "image_url", "image_url": {"url": data_url}},
-                    ],
-                },
-            ],
-            "temperature": 0.3,
-            "max_tokens": 1200,
-        }
-        headers = {
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        }
         try:
-            async with httpx.AsyncClient(timeout=settings.llm_timeout_seconds) as client:
-                resp = await client.post(
-                    f"{llm['base_url']}/chat/completions",
-                    headers=headers,
-                    json=payload,
-                )
-                resp.raise_for_status()
-                raw_text = resp.json()["choices"][0]["message"]["content"]
-                parsed = _parse_json_or_wrap(raw_text, lang.code, learning_level)
-                parsed["provider_mode"] = f"external_vision_{llm['provider']}"
-                return parsed
+            raw_text = await _call_vision_provider(
+                base_url=llm["base_url"],
+                api_key=api_key,
+                models=_vision_model_candidates(llm["provider"], llm["vision_model"]),
+                system_prompt=system_prompt,
+                clean_question=clean_question,
+                data_url=data_url,
+                timeout=settings.llm_timeout_seconds,
+            )
+            parsed = _parse_json_or_wrap(raw_text, lang.code, learning_level)
+            parsed["provider_mode"] = f"external_vision_{llm['provider']}"
+            return parsed
         except Exception as exc:
             # Graceful error handling (FR-37, NFR-16)
             return _fallback_image_response(
@@ -80,7 +145,7 @@ async def analyze_tech_image(
                 learning_level,
                 len(image_bytes),
                 mime_type,
-                note=f"External vision service unavailable ({type(exc).__name__}); using local guidance.",
+                note=f"External vision service unavailable ({_format_vision_error(exc)}); using local guidance.",
             )
 
     return _fallback_image_response(clean_question, lang.code, learning_level, len(image_bytes), mime_type)
