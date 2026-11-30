@@ -7,46 +7,46 @@
   }
 }
 
-/* Dark Espresso Theme (#1C1612 background + crisp white/warm foreground) */
+/* Soft Black Theme (#111111 background + crisp white/neutral foreground) */
 html.theme-espresso {
   color-scheme: dark;
 }
 
 html.theme-espresso body,
 html.theme-espresso .bg-slate-50 {
-  background-color: #1c1612;
+  background-color: #111111;
   color: #ffffff;
 }
 
 html.theme-espresso .bg-gradient-to-b.from-amber-50\/70 {
-  background-image: linear-gradient(to bottom, #241d18, #1c1612, #16110e);
-  background-color: #1c1612;
+  background-image: linear-gradient(to bottom, #161616, #111111, #0c0c0c);
+  background-color: #111111;
 }
 
 html.theme-espresso .bg-white,
 html.theme-espresso .bg-white\/80,
 html.theme-espresso .bg-white\/85,
 html.theme-espresso .focus\:bg-white:focus {
-  background-color: #261e19;
+  background-color: #1a1a1a;
 }
 
 html.theme-espresso .bg-white\/85,
 html.theme-espresso .bg-white\/80 {
-  background-color: rgba(38, 30, 25, 0.92);
+  background-color: rgba(26, 26, 26, 0.92);
 }
 
 html.theme-espresso .bg-slate-100,
 html.theme-espresso .hover\:bg-slate-100:hover {
-  background-color: #332922;
+  background-color: #242424;
 }
 
 html.theme-espresso .bg-slate-200,
 html.theme-espresso .hover\:bg-slate-200:hover {
-  background-color: #40342b;
+  background-color: #2e2e2e;
 }
 
 html.theme-espresso .hover\:bg-slate-50:hover {
-  background-color: #30261f;
+  background-color: #202020;
 }
 
 html.theme-espresso .bg-slate-50\/50,
@@ -54,35 +54,35 @@ html.theme-espresso main .bg-slate-50,
 html.theme-espresso footer .bg-slate-50,
 html.theme-espresso .bg-white .bg-slate-50,
 html.theme-espresso [role="toolbar"].bg-slate-50 {
-  background-color: #16110e;
+  background-color: #0d0d0d;
 }
 
-/* Text colors on #1C1612 / #261E19 surfaces */
+/* Text colors on #111111 / #1A1A1A surfaces */
 html.theme-espresso .text-slate-900 {
   color: #ffffff;
 }
 
 html.theme-espresso .text-slate-800,
 html.theme-espresso .hover\:text-slate-800:hover {
-  color: #f5efe9;
+  color: #f4f4f5;
 }
 
 html.theme-espresso .text-slate-700,
 html.theme-espresso .hover\:text-slate-700:hover {
-  color: #e6dad1;
+  color: #e4e4e7;
 }
 
 html.theme-espresso .text-slate-600,
 html.theme-espresso .hover\:text-slate-600:hover {
-  color: #cbbab0;
+  color: #a1a1aa;
 }
 
 html.theme-espresso .text-slate-500 {
-  color: #ad9a8e;
+  color: #8a8a93;
 }
 
 html.theme-espresso .text-slate-400 {
-  color: #8f7b6f;
+  color: #71717a;
 }
 
 /* Borders & Dividers */
@@ -91,7 +91,7 @@ html.theme-espresso .border-slate-200\/80,
 html.theme-espresso .border-slate-200\/90,
 html.theme-espresso .border-slate-100,
 html.theme-espresso .divide-slate-100 > * {
-  border-color: #3b3028;
+  border-color: #2c2c2c;
 }
 
 /* Soft semantic callouts & badges */
