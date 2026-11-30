@@ -661,15 +661,20 @@ class AITeachingEngine:
                 base_url=llm["base_url"],
                 timeout=settings.llm_timeout_seconds,
             )
-        fallback_models = (
-            ["gemini-3.5-flash", "gemini-3.5-flash-lite"]
-            if llm["provider"] == "gemini"
-            else []
-        )
+        retired = {"gemini-1.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite", "google/gemini-2.0-flash-001"}
+        if llm["provider"] == "gemini":
+            fallback_models = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
+            primary_model = llm["model"] if llm["model"] not in retired else fallback_models[0]
+        elif llm["provider"] == "openrouter":
+            fallback_models = ["google/gemini-3.8-flash", "google/gemini-3.5-flash-lite", "google/gemini-3.5-flash"]
+            primary_model = llm["model"] if llm["model"] not in retired else fallback_models[0]
+        else:
+            fallback_models = []
+            primary_model = llm["model"]
         return OpenAICompatibleProvider(
             api_key=llm["api_key"],
             base_url=llm["base_url"],
-            model=llm["model"],
+            model=primary_model,
             timeout=settings.llm_timeout_seconds,
             fallback_models=fallback_models,
         )

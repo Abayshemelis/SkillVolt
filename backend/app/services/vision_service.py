@@ -31,20 +31,23 @@ def _format_vision_error(exc: Exception, provider: str = "", model: str = "") ->
 
 
 def _vision_model_candidates(provider: str, primary_model: str) -> list[str]:
-    """Return deduplicated vision model candidates ordered for fast multimodal reliability."""
+    """Return deduplicated vision model candidates ordered for active multimodal support."""
+    # Exclude deprecated/shut-down models (gemini-1.5-flash, gemini-2.0-flash)
+    retired = {"gemini-1.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite", "google/gemini-2.0-flash-001"}
     if provider == "gemini":
         candidates = [
-            primary_model,
-            "gemini-2.5-flash-lite",
-            "gemini-2.0-flash",
+            primary_model if primary_model not in retired else "",
+            "gemini-3.8-flash",
+            "gemini-3.6-flash",
+            "gemini-3.5-flash-lite",
             "gemini-2.5-flash",
         ]
     elif provider == "openrouter":
         candidates = [
-            primary_model,
-            "google/gemini-2.0-flash-001",
-            "google/gemini-2.5-flash-lite",
-            "google/gemini-2.5-flash",
+            primary_model if primary_model not in retired else "",
+            "google/gemini-3.8-flash",
+            "google/gemini-3.5-flash-lite",
+            "google/gemini-3.5-flash",
             "openai/gpt-4o-mini",
         ]
     elif provider == "openai":
@@ -115,6 +118,7 @@ async def _call_vision_provider(
     }
     last_exc: Optional[Exception] = None
     last_model = models[0] if models else ""
+    errors: list[str] = []
 
     for model in models:
         remaining = deadline - time.monotonic()
@@ -150,16 +154,19 @@ async def _call_vision_provider(
             return resp.json()["choices"][0]["message"]["content"]
         except httpx.TimeoutException as exc:
             last_exc = exc
+            errors.append(_format_vision_error(exc, provider, model))
             continue
         except httpx.HTTPStatusError as exc:
             last_exc = exc
+            msg = _format_vision_error(exc, provider, model)
+            errors.append(msg)
             # Do not retry other models on invalid credentials
             if exc.response.status_code in {401, 403}:
-                raise RuntimeError(_format_vision_error(exc, provider, last_model)) from exc
+                raise RuntimeError(msg) from exc
             continue
 
     if last_exc is not None:
-        raise RuntimeError(_format_vision_error(last_exc, provider, last_model)) from last_exc
+        raise RuntimeError(" | ".join(errors[-2:]) if errors else _format_vision_error(last_exc, provider, last_model)) from last_exc
     raise RuntimeError(f"[{provider}] Vision request timed out before completion")
 
 

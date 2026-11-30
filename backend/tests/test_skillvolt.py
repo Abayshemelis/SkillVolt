@@ -447,10 +447,10 @@ def test_vision_timeout_and_provider_fallback(monkeypatch):
         model = json["model"]
         seen_calls.append((url, model))
         req = httpx.Request("POST", url)
-        # First model simulates ReadTimeout; second succeeds on OpenRouter or Gemini
+        # First model simulates ReadTimeout; second succeeds on active Gemini 3.x fallback
         if model == "gemini-3.8-flash":
             raise httpx.ReadTimeout("timed out", request=req)
-        if model == "gemini-2.5-flash-lite":
+        if model == "gemini-3.6-flash":
             return httpx.Response(
                 200,
                 json={
@@ -478,6 +478,6 @@ def test_vision_timeout_and_provider_fallback(monkeypatch):
     assert result["provider_mode"] == "external_vision_gemini"
     assert "network error dialog" in result["answer"].lower()
     assert seen_calls[0][1] == "gemini-3.8-flash"
-    assert seen_calls[1][1] == "gemini-2.5-flash-lite"
+    assert seen_calls[1][1] == "gemini-3.6-flash"
 
 
