@@ -945,7 +945,7 @@ export default function LearningInterface({
                         ) : (
                           <>
                             <Copy className="w-3.5 h-3.5" />
-                            <span className="hidden sm:inline">Copy</span>
+                            <span>Copy</span>
                           </>
                         )}
                       </button>
@@ -969,7 +969,7 @@ export default function LearningInterface({
                         ) : (
                           <>
                             <Share2 className="w-3.5 h-3.5" />
-                            <span className="hidden sm:inline">Share</span>
+                            <span>Share</span>
                           </>
                         )}
                       </button>
