@@ -444,26 +444,38 @@ def test_vision_timeout_and_provider_fallback(monkeypatch):
     seen_calls = []
 
     async def fake_post(self, url, headers=None, json=None):
+        req = httpx.Request("POST", url)
+        # Native Gemini endpoint uses /models/{model}:generateContent and inlineData
+        if ":generateContent" in url:
+            model = url.split("/models/")[1].split(":")[0]
+            seen_calls.append((url, model))
+            if model == "gemini-3.8-flash":
+                assert json["generationConfig"]["thinkingConfig"]["thinkingLevel"] == "low"
+                assert json["contents"][0]["parts"][1]["inlineData"]["mimeType"] == "image/jpeg"
+                raise httpx.ReadTimeout("timed out", request=req)
+            if model == "gemini-3.6-flash":
+                return httpx.Response(
+                    200,
+                    json={
+                        "candidates": [
+                            {
+                                "content": {
+                                    "parts": [
+                                        {"thought": True, "text": "internal thought"},
+                                        {
+                                            "text": '{"answer": "This is a network error dialog.", "visible_elements": ["Retry button"], "steps": ["Check Wi-Fi"], "suggested_follow_up": ["What is DNS?"]}'
+                                        },
+                                    ]
+                                }
+                            }
+                        ]
+                    },
+                    request=req,
+                )
+            return httpx.Response(404, json={"error": {"message": "Model not found"}}, request=req)
+
         model = json["model"]
         seen_calls.append((url, model))
-        req = httpx.Request("POST", url)
-        # First model simulates ReadTimeout; second succeeds on active Gemini 3.x fallback
-        if model == "gemini-3.8-flash":
-            raise httpx.ReadTimeout("timed out", request=req)
-        if model == "gemini-3.6-flash":
-            return httpx.Response(
-                200,
-                json={
-                    "choices": [
-                        {
-                            "message": {
-                                "content": '{"answer": "This is a network error dialog.", "visible_elements": ["Retry button"], "steps": ["Check Wi-Fi"], "suggested_follow_up": ["What is DNS?"]}'
-                            }
-                        }
-                    ]
-                },
-                request=req,
-            )
         return httpx.Response(404, json={"error": {"message": "Model not found"}}, request=req)
 
     monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)

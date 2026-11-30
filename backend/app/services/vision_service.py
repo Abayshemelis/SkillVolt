@@ -99,6 +99,100 @@ def _vision_provider_candidates(settings: Settings) -> list[dict]:
     return providers
 
 
+def _extract_gemini_native_text(data: dict) -> str:
+    """Extract non-thought text parts from a native Gemini generateContent response."""
+    candidates = data.get("candidates") or []
+    if not candidates:
+        raise ValueError("Gemini generateContent returned no candidates")
+    parts = (candidates[0].get("content") or {}).get("parts") or []
+    text_parts = [
+        p.get("text", "")
+        for p in parts
+        if isinstance(p, dict) and not p.get("thought") and p.get("text")
+    ]
+    raw_text = "\n".join(text_parts).strip()
+    if not raw_text:
+        raise ValueError("Gemini generateContent returned empty content")
+    return raw_text
+
+
+async def _post_vision_model(
+    client: httpx.AsyncClient,
+    *,
+    provider: str,
+    base_url: str,
+    api_key: str,
+    model: str,
+    system_prompt: str,
+    clean_question: str,
+    mime_type: str,
+    b64_image: str,
+) -> str:
+    """Send a single vision request using native Gemini REST or OpenAI-compatible chat."""
+    if provider == "gemini":
+        native_base = base_url.rstrip("/").removesuffix("/openai")
+        url = f"{native_base}/models/{model}:generateContent"
+        headers = {
+            "x-goog-api-key": api_key,
+            "Content-Type": "application/json",
+        }
+        gen_config: Dict[str, Any] = {
+            "temperature": 0.3,
+            "maxOutputTokens": 1000,
+            "responseMimeType": "application/json",
+        }
+        if model.startswith("gemini-3."):
+            gen_config["thinkingConfig"] = {"thinkingLevel": "low"}
+        payload: Dict[str, Any] = {
+            "systemInstruction": {"parts": [{"text": system_prompt}]},
+            "contents": [
+                {
+                    "role": "user",
+                    "parts": [
+                        {"text": clean_question},
+                        {"inlineData": {"mimeType": mime_type, "data": b64_image}},
+                    ],
+                }
+            ],
+            "generationConfig": gen_config,
+        }
+        resp = await client.post(url, headers=headers, json=payload)
+        # Retry once without thinkingConfig/responseMimeType if model rejects generationConfig field
+        if resp.status_code == 400 and "thinkingConfig" in gen_config:
+            gen_config.pop("thinkingConfig", None)
+            resp = await client.post(url, headers=headers, json=payload)
+        resp.raise_for_status()
+        return _extract_gemini_native_text(resp.json())
+
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    data_url = f"data:{mime_type};base64,{b64_image}"
+    payload = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": clean_question},
+                    {"type": "image_url", "image_url": {"url": data_url}},
+                ],
+            },
+        ],
+        "temperature": 0.3,
+        "max_tokens": 1000,
+    }
+    resp = await client.post(
+        f"{base_url}/chat/completions",
+        headers=headers,
+        json=payload,
+    )
+    resp.raise_for_status()
+    return resp.json()["choices"][0]["message"]["content"]
+
+
 async def _call_vision_provider(
     *,
     provider: str,
@@ -107,15 +201,12 @@ async def _call_vision_provider(
     models: list[str],
     system_prompt: str,
     clean_question: str,
-    data_url: str,
+    mime_type: str,
+    b64_image: str,
     per_attempt_timeout: float,
     deadline: float,
 ) -> str:
     """Try vision models in order for a provider within total deadline, returning raw text."""
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json",
-    }
     last_exc: Optional[Exception] = None
     last_model = models[0] if models else ""
     errors: list[str] = []
@@ -126,32 +217,21 @@ async def _call_vision_provider(
             break
         attempt_timeout = min(per_attempt_timeout, remaining)
         last_model = model
-        payload = {
-            "model": model,
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": clean_question},
-                        {"type": "image_url", "image_url": {"url": data_url}},
-                    ],
-                },
-            ],
-            "temperature": 0.3,
-            "max_tokens": 1000,
-        }
         try:
             async with httpx.AsyncClient(
                 timeout=httpx.Timeout(attempt_timeout, connect=min(10.0, attempt_timeout))
             ) as client:
-                resp = await client.post(
-                    f"{base_url}/chat/completions",
-                    headers=headers,
-                    json=payload,
+                return await _post_vision_model(
+                    client,
+                    provider=provider,
+                    base_url=base_url,
+                    api_key=api_key,
+                    model=model,
+                    system_prompt=system_prompt,
+                    clean_question=clean_question,
+                    mime_type=mime_type,
+                    b64_image=b64_image,
                 )
-            resp.raise_for_status()
-            return resp.json()["choices"][0]["message"]["content"]
         except httpx.TimeoutException as exc:
             last_exc = exc
             errors.append(_format_vision_error(exc, provider, model))
@@ -189,7 +269,6 @@ async def analyze_tech_image(
     providers = _vision_provider_candidates(settings)
     if providers:
         b64_image = base64.b64encode(image_bytes).decode("ascii")
-        data_url = f"data:{mime_type};base64,{b64_image}"
         system_prompt = (
             "You are SkillVolt, a patient multilingual technology educator. "
             f"{lang.prompt_instruction} "
@@ -200,8 +279,8 @@ async def analyze_tech_image(
             "Return valid JSON with keys: answer (string), visible_elements (list of strings), "
             "steps (list of strings), suggested_follow_up (list of strings)."
         )
-        per_attempt_timeout = max(settings.llm_timeout_seconds, 28.0)
-        deadline = time.monotonic() + 55.0
+        per_attempt_timeout = max(settings.llm_timeout_seconds, 35.0)
+        deadline = time.monotonic() + 65.0
         last_error_msg = ""
 
         for cfg in providers:
@@ -215,7 +294,8 @@ async def analyze_tech_image(
                     models=_vision_model_candidates(cfg["provider"], cfg["vision_model"]),
                     system_prompt=system_prompt,
                     clean_question=clean_question,
-                    data_url=data_url,
+                    mime_type=mime_type,
+                    b64_image=b64_image,
                     per_attempt_timeout=per_attempt_timeout,
                     deadline=deadline,
                 )

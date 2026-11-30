@@ -251,6 +251,8 @@ class OpenAICompatibleProvider(AIProvider):
                     "temperature": 0.4,
                     "max_tokens": 1400,
                 }
+                if "generativelanguage.googleapis.com" in self.base_url and model_name.startswith("gemini-3."):
+                    payload["reasoning_effort"] = "low"
                 try:
                     response = await client.post(
                         f"{self.base_url}/chat/completions",
@@ -675,7 +677,7 @@ class AITeachingEngine:
             api_key=llm["api_key"],
             base_url=llm["base_url"],
             model=primary_model,
-            timeout=settings.llm_timeout_seconds,
+            timeout=max(settings.llm_timeout_seconds, 20.0),
             fallback_models=fallback_models,
         )
 
