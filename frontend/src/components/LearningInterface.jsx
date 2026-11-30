@@ -84,6 +84,7 @@ export default function LearningInterface({
       return false;
     }
   });
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const toggleSidebar = () => {
     setSidebarCollapsed((prev) => {
       const next = !prev;
@@ -495,12 +496,197 @@ export default function LearningInterface({
     setTimeout(() => setSharedMsgId((id) => (id === msg.id ? null : id)), 2000);
   };
 
+  const renderExpandedSidebarBody = (onCloseDrawer = null) => {
+    const closeIfDrawer = () => {
+      if (onCloseDrawer) onCloseDrawer();
+    };
+    return (
+      <>
+        <div className="p-3 space-y-1">
+          <button
+            type="button"
+            onClick={() => {
+              closeIfDrawer();
+              onOpenTopics();
+            }}
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
+          >
+            <BookOpen className="w-4 h-4 text-emerald-600 shrink-0" />
+            {t.topicsQuizzes}
+          </button>
+          {user && (
+            <button
+              type="button"
+              onClick={() => {
+                closeIfDrawer();
+                onOpenDashboard();
+              }}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
+            >
+              <LayoutDashboard className="w-4 h-4 text-emerald-600 shrink-0" />
+              {t.learningDashboard}
+            </button>
+          )}
+          {user?.role === "admin" && (
+            <button
+              type="button"
+              onClick={() => {
+                closeIfDrawer();
+                onOpenAdmin();
+              }}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
+            >
+              <Shield className="w-4 h-4 text-amber-600 shrink-0" />
+              {t.adminPanel}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              closeIfDrawer();
+              onBackHome();
+            }}
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
+          >
+            <ArrowLeft className="w-4 h-4 text-slate-500 shrink-0" />
+            {t.backHome}
+          </button>
+        </div>
+
+        <div className="px-4 pt-3 pb-2 text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+          <History className="w-3.5 h-3.5" />
+          {t.history}
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-3 space-y-1">
+          {!user ? (
+            <p className="text-xs text-slate-500 px-2 py-3 leading-relaxed">
+              {t.signInPrompt}
+            </p>
+          ) : conversations.length === 0 ? (
+            <p className="text-xs text-slate-500 px-2 py-3">
+              {t.noConversations}
+            </p>
+          ) : (
+            conversations.map((c) => (
+              <div
+                key={c.id}
+                onClick={() => {
+                  loadConversation(c.id);
+                  closeIfDrawer();
+                }}
+                className={`group flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-sm cursor-pointer transition ${
+                  conversationId === c.id
+                    ? "bg-emerald-50 text-emerald-900 font-medium"
+                    : "text-slate-700 hover:bg-slate-100"
+                }`}
+              >
+                <span className="truncate">{c.title}</span>
+                <button
+                  type="button"
+                  onClick={(e) => handleDeleteConversation(c.id, e)}
+                  className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-600 p-1"
+                  title="Delete"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className="p-3 border-t border-slate-200">
+          {user ? (
+            <div className="flex items-center justify-between gap-2 px-2 py-1.5">
+              <span className="text-xs font-medium text-slate-700 truncate">
+                {user.email}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  handleLogout();
+                  closeIfDrawer();
+                }}
+                className="text-xs text-slate-500 hover:text-rose-600 flex items-center gap-1"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                {t.signOut}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                closeIfDrawer();
+                setShowAuthModal(true);
+              }}
+              className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-sm font-medium text-slate-700 transition"
+            >
+              <LogIn className="w-4 h-4 text-emerald-600" />
+              {t.signInRegister}
+            </button>
+          )}
+        </div>
+      </>
+    );
+  };
+
   return (
     <div className="h-screen flex bg-slate-50 overflow-hidden">
-      {/* Sidebar */}
+      {/* Mobile / narrow-window drawer */}
+      {mobileSidebarOpen && (
+        <>
+          <div
+            className="fixed inset-0 z-30 bg-slate-900/40 md:hidden"
+            onClick={() => setMobileSidebarOpen(false)}
+          />
+          <aside className="fixed inset-y-0 left-0 z-40 w-72 max-w-[85vw] flex flex-col bg-white border-r border-slate-200 shadow-xl md:hidden">
+            <div className="p-3 border-b border-slate-200 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSidebarOpen(false);
+                  onBackHome();
+                }}
+                className="flex items-center gap-2 text-slate-900 font-bold hover:text-emerald-700 transition"
+              >
+                <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                  <Zap className="w-4 h-4" />
+                </div>
+                <span>SkillVolt</span>
+              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleNewChat();
+                    setMobileSidebarOpen(false);
+                  }}
+                  className="p-2 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition"
+                  title={isAm ? "አዲስ ውይይት" : "New Chat"}
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMobileSidebarOpen(false)}
+                  className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 transition"
+                  title={isAm ? "ዝጋ" : "Close sidebar"}
+                  aria-label="Close sidebar"
+                >
+                  <PanelLeftClose className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            {renderExpandedSidebarBody(() => setMobileSidebarOpen(false))}
+          </aside>
+        </>
+      )}
+
+      {/* Desktop / tablet sidebar */}
       <aside
-        className={`hidden md:flex flex-col bg-white border-r border-slate-200 transition-all duration-200 ${
-          sidebarCollapsed ? "md:w-14" : "md:w-72"
+        className={`hidden md:flex shrink-0 flex-col bg-white border-r border-slate-200 transition-all duration-200 ${
+          sidebarCollapsed ? "md:w-14" : "md:w-64 lg:w-72"
         }`}
       >
         {/* Sidebar header */}
@@ -637,112 +823,7 @@ export default function LearningInterface({
           </div>
         ) : (
           /* Expanded sidebar */
-          <>
-            <div className="p-3 space-y-1">
-              <button
-                type="button"
-                onClick={onOpenTopics}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
-              >
-                <BookOpen className="w-4 h-4 text-emerald-600 shrink-0" />
-                {t.topicsQuizzes}
-              </button>
-              {user && (
-                <button
-                  type="button"
-                  onClick={onOpenDashboard}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
-                >
-                  <LayoutDashboard className="w-4 h-4 text-emerald-600 shrink-0" />
-                  {t.learningDashboard}
-                </button>
-              )}
-              {user?.role === "admin" && (
-                <button
-                  type="button"
-                  onClick={onOpenAdmin}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
-                >
-                  <Shield className="w-4 h-4 text-amber-600 shrink-0" />
-                  {t.adminPanel}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={onBackHome}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
-              >
-                <ArrowLeft className="w-4 h-4 text-slate-500 shrink-0" />
-                {t.backHome}
-              </button>
-            </div>
-
-            <div className="px-4 pt-3 pb-2 text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-              <History className="w-3.5 h-3.5" />
-              {t.history}
-            </div>
-
-            <div className="flex-1 overflow-y-auto px-3 space-y-1">
-              {!user ? (
-                <p className="text-xs text-slate-500 px-2 py-3 leading-relaxed">
-                  {t.signInPrompt}
-                </p>
-              ) : conversations.length === 0 ? (
-                <p className="text-xs text-slate-500 px-2 py-3">
-                  {t.noConversations}
-                </p>
-              ) : (
-                conversations.map((c) => (
-                  <div
-                    key={c.id}
-                    onClick={() => loadConversation(c.id)}
-                    className={`group flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-sm cursor-pointer transition ${
-                      conversationId === c.id
-                        ? "bg-emerald-50 text-emerald-900 font-medium"
-                        : "text-slate-700 hover:bg-slate-100"
-                    }`}
-                  >
-                    <span className="truncate">{c.title}</span>
-                    <button
-                      type="button"
-                      onClick={(e) => handleDeleteConversation(c.id, e)}
-                      className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-600 p-1"
-                      title="Delete"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-
-            <div className="p-3 border-t border-slate-200">
-              {user ? (
-                <div className="flex items-center justify-between gap-2 px-2 py-1.5">
-                  <span className="text-xs font-medium text-slate-700 truncate">
-                    {user.email}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleLogout}
-                    className="text-xs text-slate-500 hover:text-rose-600 flex items-center gap-1"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                    {t.signOut}
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setShowAuthModal(true)}
-                  className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-sm font-medium text-slate-700 transition"
-                >
-                  <LogIn className="w-4 h-4 text-emerald-600" />
-                  {t.signInRegister}
-                </button>
-              )}
-            </div>
-          </>
+          renderExpandedSidebarBody()
         )}
       </aside>
 
@@ -753,8 +834,19 @@ export default function LearningInterface({
           <div className="flex items-center gap-2 md:hidden">
             <button
               type="button"
+              onClick={() => setMobileSidebarOpen(true)}
+              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-700"
+              title={isAm ? "ዝርዝር ክፈት" : "Open sidebar"}
+              aria-label="Open sidebar"
+            >
+              <PanelLeftOpen className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
               onClick={onBackHome}
               className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-700"
+              title={t.backHome}
+              aria-label={t.backHome}
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
