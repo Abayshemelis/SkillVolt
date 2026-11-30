@@ -493,3 +493,92 @@ def test_vision_timeout_and_provider_fallback(monkeypatch):
     assert seen_calls[1][1] == "gemini-3.6-flash"
 
 
+def test_speech_text_preprocessing_cases():
+    from app.services.speech_text import prepare_text_for_speech
+
+    assert prepare_text_for_speech("**Important:** ⭐ Practice every day.", "en") == "Important. Practice every day."
+    assert prepare_text_for_speech("# Introduction to Cybersecurity", "en") == "Introduction to Cybersecurity."
+    assert prepare_text_for_speech("- First point\n- Second point", "en") == "First point. Second point."
+    assert prepare_text_for_speech("The result is 5 * 4 = 20.", "en") == "The result is five times four equals twenty."
+    assert prepare_text_for_speech("---", "en") == ""
+
+    # Links, URLs, and abbreviations preserved cleanly
+    assert prepare_text_for_speech(
+        "Read [the guide](https://web.dev/learn) or visit https://web.dev/docs about IP and DNS.", "en"
+    ) == "Read the guide or visit web.dev about IP and DNS."
+
+    # Non-math dates, IPs, hyphenated words preserved
+    assert prepare_text_for_speech("Use step-by-step setup on 192.168.1.1 before 2026-11-30.", "en") == (
+        "Use step-by-step setup on 192.168.1.1 before 2026-11-30."
+    )
+
+    # Tables converted into spoken sentences without pipes or separator rows
+    table_md = "| Protocol | Port |\n| --- | --- |\n| HTTP | 80 |\n| HTTPS | 443 |"
+    assert prepare_text_for_speech(table_md, "en") == "Protocol: HTTP, Port: 80. Protocol: HTTPS, Port: 443."
+
+    # Code-aware reading preserves identifiers and explains operators without backticks
+    code_md = "Run `git push`:\n```python\nx = 10\nif x != 0:\n    total = x + 5\n```"
+    spoken_code = prepare_text_for_speech(code_md, "en")
+    assert "`" not in spoken_code
+    assert "Code example in python:" in spoken_code
+    assert "x equals 10" in spoken_code
+    assert "x is not equal to 0" in spoken_code
+    assert "total equals x plus 5" in spoken_code
+
+    # Mathematical formulas (LaTeX + powers + percentages)
+    assert prepare_text_for_speech("Compute $2^3 = 8$ and \\frac{3}{4} at 50%.", "en") == (
+        "Compute two cubed equals eight and three over four at 50 percent."
+    )
+
+    # Multi-language support: Amharic, Afaan Oromo, Tigrinya, Sidama
+    am_out = prepare_text_for_speech("**አስፈላጊ:** ⭐ በየቀኑ ይለማመዱ።\n- አንደኛ ነጥብ\n- ሁለት * ሶስት", "am")
+    assert "*" not in am_out and "⭐" not in am_out
+    assert am_out.startswith("አስፈላጊ።")
+    assert "አንደኛ ነጥብ።" in am_out
+
+    om_out = prepare_text_for_speech("# Seensa\n- Qabxii jalqabaa\n5 * 4 = 20", "om")
+    assert "#" not in om_out
+    assert "baay'isuu" in om_out and "walqixa" in om_out
+
+    ti_out = prepare_text_for_speech("# መእተዊ\n⭐ 5 * 4 = 20", "ti")
+    assert "#" not in ti_out and "⭐" not in ti_out
+    assert "ምርባሕ" in ti_out and "ማዕረ እዩ" in ti_out
+
+    sid_out = prepare_text_for_speech("# Hanqina\n- 5 + 3 = 8", "sid")
+    assert "#" not in sid_out
+    assert "ledote" in sid_out and "taalote" in sid_out
+
+    # Idempotent preprocessing
+    for sample, lang in [(table_md, "en"), (code_md, "en"), (am_out, "am")]:
+        once = prepare_text_for_speech(sample, lang)
+        assert prepare_text_for_speech(once, lang) == once
+
+
+def test_tts_endpoint_cleans_markdown_before_synthesis(client: TestClient, monkeypatch):
+    from app.services import speech_service
+
+    captured = {}
+
+    async def fake_addis_tts(clean_text: str, lang_norm: str):
+        captured["text"] = clean_text
+        captured["lang"] = lang_norm
+        return b"ID3FAKEAUDIO" + b"\x00" * 120, "audio/mpeg", None
+
+    monkeypatch.setattr(speech_service, "_synthesize_with_addis_tts", fake_addis_tts)
+
+    raw_lesson = "# 🔐 **Important:** ⭐\n- First point\n- `5 * 4 = 20`\n---"
+    res = client.post(
+        "/api/v1/assistant/tts",
+        json={"text": raw_lesson, "language": "am"},
+    )
+    assert res.status_code == 200
+    assert res.headers["content-type"].startswith("audio/mpeg")
+    assert "#" not in captured["text"]
+    assert "*" not in captured["text"]
+    assert "`" not in captured["text"]
+    assert "⭐" not in captured["text"]
+    assert "---" not in captured["text"]
+    assert "First point." in captured["text"]
+
+
+

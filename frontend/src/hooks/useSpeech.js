@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../services/api";
+import { prepareTextForSpeech } from "../utils/speechText";
 
 const LOCALE_MAP = {
   en: "en-US",
@@ -391,13 +392,16 @@ export function useSpeech(languageCode) {
   );
 
   const speak = useCallback(
-    (id, text) => {
+    (id, rawText) => {
       if (speakingId === id) {
         stopAudio();
         return;
       }
       stopAudio();
       setSpeechError("");
+
+      const text = prepareTextForSpeech(rawText, languageCode);
+      if (!text) return;
 
       const voices = ttsSupported ? window.speechSynthesis.getVoices() : [];
       const preferred = ttsSupported ? findBestVoice(languageCode) : null;

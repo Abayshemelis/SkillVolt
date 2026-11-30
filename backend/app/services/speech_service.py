@@ -19,6 +19,7 @@ from fastapi import HTTPException, status
 
 from app.core.config import get_settings
 from app.services.languages import get_language
+from app.services.speech_text import prepare_text_for_speech
 
 logger = logging.getLogger(__name__)
 
@@ -642,14 +643,14 @@ async def _synthesize_with_addis_tts(
 
 async def synthesize_speech(text: str, language_code: str = "en") -> tuple[bytes, str]:
     """Synthesize speech audio: Addis AI Voices 2 (when ADDIS_API_KEY set), edge-tts, or MMS-TTS."""
-    clean_text = text.strip()
+    lang_norm = language_code.lower()
+    clean_text = prepare_text_for_speech(text, lang_norm)
     if not clean_text:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Text for speech synthesis cannot be empty.",
         )
 
-    lang_norm = language_code.lower()
     addis_bytes, addis_mime, addis_err = await _synthesize_with_addis_tts(clean_text, lang_norm)
     if addis_bytes is not None and addis_mime is not None:
         return addis_bytes, addis_mime

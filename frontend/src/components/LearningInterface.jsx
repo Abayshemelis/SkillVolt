@@ -1085,7 +1085,8 @@ export default function LearningInterface({
                           if (msg.analogy) parts.push(msg.analogy);
                           if (msg.examples?.length) parts.push(...msg.examples);
                           if (msg.steps?.length) parts.push(...msg.steps);
-                          speak(msg.id, parts.join(". "));
+                          if (msg.warnings?.length) parts.push(...msg.warnings);
+                          speak(msg.id, parts.join("\n"));
                         }}
                         className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
                       >
