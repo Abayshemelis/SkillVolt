@@ -100,7 +100,7 @@ export default function LandingPage({
             <button
               type="button"
               onClick={() => onStartLearning()}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-5 sm:px-6 py-3 sm:py-3.5 rounded-xl shadow-sm transition text-sm sm:text-base"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-5 sm:px-6 py-3 sm:py-3.5 rounded-xl shadow-sm transition text-sm sm:text-base"
             >
               {t.startLearningFree}
               <ArrowRight className="w-5 h-5" />
@@ -110,7 +110,7 @@ export default function LandingPage({
               onClick={onOpenTopics}
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-white hover:bg-slate-50 text-slate-800 font-semibold px-5 sm:px-6 py-3 sm:py-3.5 rounded-xl border border-slate-200 shadow-xs transition text-sm sm:text-base"
             >
-              <BookOpen className="w-5 h-5 text-emerald-600" />
+              <BookOpen className="w-5 h-5 text-indigo-600" />
               {t.browseTopics}
             </button>
           </div>
@@ -122,7 +122,7 @@ export default function LandingPage({
           className="mt-12 sm:mt-16 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 scroll-mt-24"
         >
           <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/90 shadow-xs">
-            <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center mb-4">
+            <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-4">
               <MessageSquare className="w-5 h-5" />
             </div>
             <h2 className="font-semibold text-lg text-slate-900">
@@ -169,7 +169,7 @@ export default function LandingPage({
                 {t.sampleSubtitle}
               </p>
             </div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-full self-start sm:self-auto shrink-0">
+            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-700 bg-indigo-50 px-3 py-1.5 rounded-full self-start sm:self-auto shrink-0">
               <Volume2 className="w-3.5 h-3.5" />
               {t.textVoiceReady}
             </div>
@@ -181,13 +181,13 @@ export default function LandingPage({
                 key={item.question}
                 type="button"
                 onClick={() => onStartLearning(item.question, item.lang)}
-                className="text-left p-4 rounded-xl border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/40 transition group"
+                className="text-left p-4 rounded-xl border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/40 transition group"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
                     {item.label}
                   </span>
-                  <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 transition" />
+                  <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 transition" />
                 </div>
                 <p className="mt-2 font-semibold text-slate-900">
                   {item.question}
@@ -201,7 +201,7 @@ export default function LandingPage({
         {/* Supported & Planned Languages */}
         <section id="languages" className="mt-12 text-center scroll-mt-24">
           <div className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 mb-4">
-            <Globe className="w-4 h-4 text-emerald-600" />
+            <Globe className="w-4 h-4 text-indigo-600" />
             {t.supportedLanguagesTitle}
           </div>
           <div className="flex flex-wrap justify-center gap-2.5">

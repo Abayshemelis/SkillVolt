@@ -268,7 +268,7 @@ export default function AdminPanel({
             </button>
             <span className="text-slate-300 hidden sm:inline">/</span>
             <div className="inline-flex items-center gap-2 min-w-0">
-              <span className="w-8 h-8 rounded-xl bg-emerald-600 text-white inline-flex items-center justify-center shrink-0">
+              <span className="w-8 h-8 rounded-xl bg-indigo-600 text-white inline-flex items-center justify-center shrink-0">
                 <Zap className="w-4 h-4" />
               </span>
               <span className="font-semibold text-slate-900 text-sm sm:text-base truncate">
@@ -330,11 +330,11 @@ export default function AdminPanel({
                       onClick={() => setTab(t.id)}
                       className={`inline-flex items-center gap-2 px-3 py-2.5 text-sm font-medium border-b-2 transition whitespace-nowrap shrink-0 ${
                         active
-                          ? "border-emerald-600 text-slate-900"
+                          ? "border-indigo-600 text-slate-900"
                           : "border-transparent text-slate-500 hover:text-slate-800"
                       }`}
                     >
-                      <t.icon className={`w-4 h-4 ${active ? "text-emerald-600" : ""}`} />
+                      <t.icon className={`w-4 h-4 ${active ? "text-indigo-600" : ""}`} />
                       <span>{t.label}</span>
                       {t.count !== null && t.count !== undefined && (
                         <span className="text-[11px] tabular-nums px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600">
@@ -349,7 +349,7 @@ export default function AdminPanel({
 
             <div className="md:hidden border-t border-slate-100 px-4 py-2 flex items-center justify-between gap-2">
               <div className="inline-flex items-center gap-2 min-w-0 text-xs font-semibold text-slate-800">
-                <activeTabItem.icon className="w-4 h-4 text-emerald-600 shrink-0" />
+                <activeTabItem.icon className="w-4 h-4 text-indigo-600 shrink-0" />
                 <span className="truncate">{activeTabItem.label}</span>
                 {activeTabItem.count !== null && activeTabItem.count !== undefined && (
                   <span className="text-[11px] tabular-nums px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600">
@@ -395,7 +395,7 @@ export default function AdminPanel({
               }`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <span className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
                   <Shield className="w-5 h-5" />
                 </span>
                 <div className="min-w-0">
@@ -474,8 +474,8 @@ export default function AdminPanel({
                     className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl border text-sm font-medium transition text-left ${
                       active
                         ? isDark
-                          ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-100"
-                          : "bg-emerald-50 border-emerald-200 text-emerald-900"
+                          ? "bg-indigo-500/20 border-indigo-500/40 text-indigo-100"
+                          : "bg-indigo-50 border-indigo-200 text-indigo-900"
                         : isDark
                           ? "bg-[#171717] border-[#262626] text-zinc-200 hover:bg-[#1f1f1f]"
                           : "bg-white border-slate-100 text-slate-700 hover:bg-slate-50"
@@ -485,7 +485,7 @@ export default function AdminPanel({
                       <span
                         className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
                           active
-                            ? "bg-emerald-600 text-white"
+                            ? "bg-indigo-600 text-white"
                             : isDark
                               ? "bg-[#222222] text-zinc-300"
                               : "bg-slate-100 text-slate-600"
@@ -583,7 +583,7 @@ export default function AdminPanel({
             <button
               type="button"
               onClick={() => window.location.assign(api.getGoogleLoginUrl("/admin"))}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#4F46E5] hover:bg-indigo-700 text-white text-sm font-semibold py-2.5 transition"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold py-2.5 transition"
             >
               <span>{isAm ? "በGoogle ይቀጥሉ" : "Continue with Google"}</span>
             </button>
@@ -615,7 +615,7 @@ export default function AdminPanel({
               <button
                 type="button"
                 onClick={handleSignOut}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition"
+                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition"
               >
                 {isAm ? "መለያ ቀይር" : "Switch account"}
               </button>
@@ -679,7 +679,7 @@ export default function AdminPanel({
                         onClick={() => setContactFilter(chip.id)}
                         className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition ${
                           contactFilter === chip.id
-                            ? "bg-emerald-600 text-white border-emerald-600"
+                            ? "bg-indigo-600 text-white border-indigo-600"
                             : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
                         }`}
                       >
@@ -840,7 +840,7 @@ export default function AdminPanel({
                         onClick={() => setFeedbackFilter(chip.id)}
                         className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition ${
                           feedbackFilter === chip.id
-                            ? "bg-emerald-600 text-white border-emerald-600"
+                            ? "bg-indigo-600 text-white border-indigo-600"
                             : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
                         }`}
                       >
@@ -946,7 +946,7 @@ export default function AdminPanel({
                               type="button"
                               disabled={busyItemId === fb.id}
                               onClick={() => updateFeedbackStatus(fb.id, "reviewed")}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition disabled:opacity-50"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition disabled:opacity-50"
                             >
                               <CheckCircle2 className="w-3.5 h-3.5" />
                               <span>{isAm ? "ተቀብያለሁ" : "Accept & Mark Reviewed"}</span>
@@ -1152,7 +1152,7 @@ export default function AdminPanel({
                           setNewResource((prev) => ({ ...prev, topic_id: e.target.value }))
                         }
                         placeholder="computer-fundamentals"
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-600"
                         required
                       />
                     </div>
@@ -1164,7 +1164,7 @@ export default function AdminPanel({
                           setNewResource((prev) => ({ ...prev, title: e.target.value }))
                         }
                         placeholder="Intro to Staying Safe Online"
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-600"
                         required
                       />
                     </div>
@@ -1176,14 +1176,14 @@ export default function AdminPanel({
                           setNewResource((prev) => ({ ...prev, source_url: e.target.value }))
                         }
                         placeholder="https://..."
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-600"
                         required
                       />
                     </div>
                     <div className="md:col-span-2">
                       <button
                         type="submit"
-                        className="w-full inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-xl px-3 py-2 transition"
+                        className="w-full inline-flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded-xl px-3 py-2 transition"
                       >
                         <Plus className="w-4 h-4" />
                         <span>Add link</span>
@@ -1203,7 +1203,7 @@ export default function AdminPanel({
                           href={r.source_url}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-900 hover:text-emerald-700 truncate max-w-full"
+                          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-900 hover:text-indigo-700 truncate max-w-full"
                         >
                           <span className="truncate">{r.title}</span>
                           <ExternalLink className="w-3.5 h-3.5 shrink-0 text-slate-400" />

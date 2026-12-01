@@ -42,7 +42,7 @@ export default function Footer({
               }}
               className="inline-flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 rounded-lg"
             >
-              <span className="w-8 h-8 rounded-xl bg-emerald-600 text-white inline-flex items-center justify-center">
+              <span className="w-8 h-8 rounded-xl bg-indigo-600 text-white inline-flex items-center justify-center">
                 <Zap className="w-4 h-4" />
               </span>
               <span className="font-bold text-lg text-slate-900 tracking-tight">

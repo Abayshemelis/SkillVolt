@@ -522,7 +522,7 @@ export default function AnalyticsDashboard({ isAm }) {
                 }}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
                   period === opt.id
-                    ? "bg-emerald-600 text-white"
+                    ? "bg-indigo-600 text-white"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
@@ -545,7 +545,7 @@ export default function AnalyticsDashboard({ isAm }) {
             type="button"
             disabled={exporting || loading}
             onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-xs font-semibold text-white transition"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-xs font-semibold text-white transition"
           >
             <Download className="w-3.5 h-3.5" />
             <span>{exporting ? "Exporting..." : "Export CSV"}</span>
@@ -556,7 +556,7 @@ export default function AnalyticsDashboard({ isAm }) {
       {period === "custom" && (
         <div className="px-4 sm:px-7 py-3 bg-slate-50 flex flex-wrap items-center gap-2 sm:gap-3 text-xs">
           <span className="inline-flex items-center gap-1.5 text-slate-600 font-medium w-full sm:w-auto">
-            <Calendar className="w-3.5 h-3.5 text-emerald-600" />
+            <Calendar className="w-3.5 h-3.5 text-indigo-600" />
             Choose date range:
           </span>
           <input
@@ -576,7 +576,7 @@ export default function AnalyticsDashboard({ isAm }) {
             type="button"
             onClick={() => loadAnalytics({ period: "custom" })}
             disabled={!customStart || !customEnd}
-            className="w-full sm:w-auto px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium disabled:opacity-50 transition"
+            className="w-full sm:w-auto px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-medium disabled:opacity-50 transition"
           >
             Apply range
           </button>
@@ -964,7 +964,7 @@ export default function AnalyticsDashboard({ isAm }) {
                     onClick={() => setPeopleTab("learners")}
                     className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
                       peopleTab === "learners"
-                        ? "bg-emerald-600 text-white"
+                        ? "bg-indigo-600 text-white"
                         : "text-slate-600 hover:text-slate-900"
                     }`}
                   >
@@ -975,7 +975,7 @@ export default function AnalyticsDashboard({ isAm }) {
                     onClick={() => setPeopleTab("activity")}
                     className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
                       peopleTab === "activity"
-                        ? "bg-emerald-600 text-white"
+                        ? "bg-indigo-600 text-white"
                         : "text-slate-600 hover:text-slate-900"
                     }`}
                   >

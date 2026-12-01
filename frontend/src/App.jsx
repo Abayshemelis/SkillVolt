@@ -398,7 +398,7 @@ export default function App() {
         <div className="absolute top-4 right-4">
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
         </div>
-        <div className="text-6xl font-extrabold text-emerald-600 mb-4">404</div>
+        <div className="text-6xl font-extrabold text-indigo-600 mb-4">404</div>
         <h1 className="text-2xl font-bold mb-2 text-slate-900">Page Not Found</h1>
         <p className="text-slate-500 mb-6">
           The page you're looking for doesn't exist.
@@ -406,7 +406,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => setView("landing")}
-          className="px-6 py-2.5 rounded-xl bg-emerald-600 text-white font-medium hover:bg-emerald-700 transition"
+          className="px-6 py-2.5 rounded-xl bg-indigo-600 text-white font-medium hover:bg-indigo-700 transition"
         >
           Go Home
         </button>

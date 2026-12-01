@@ -80,7 +80,7 @@ export default function PublicNavbar({
       id: "landing",
       label: isAm ? "መነሻ" : "Home",
       icon: Zap,
-      iconTone: isDark ? "bg-emerald-500/20 text-emerald-300" : "bg-emerald-50 text-emerald-600",
+      iconTone: isDark ? "bg-indigo-500/20 text-indigo-300" : "bg-indigo-50 text-indigo-600",
     },
     {
       id: "about",
@@ -92,7 +92,7 @@ export default function PublicNavbar({
       id: "topics",
       label: t.topicsQuizzes,
       icon: BookOpen,
-      iconTone: isDark ? "bg-emerald-500/20 text-emerald-300" : "bg-emerald-50 text-emerald-600",
+      iconTone: isDark ? "bg-indigo-500/20 text-indigo-300" : "bg-indigo-50 text-indigo-600",
     },
     {
       id: "contact",
@@ -144,7 +144,7 @@ export default function PublicNavbar({
             onClick={() => handleNav("landing")}
             className="flex items-center gap-2 shrink-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 rounded-lg"
           >
-            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-xs">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs">
               <Zap className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div className="flex items-center">
@@ -158,8 +158,8 @@ export default function PublicNavbar({
               <span
                 className={`hidden 2xl:inline-block ml-2 text-xs font-medium px-2 py-0.5 rounded-full border ${
                   isDark
-                    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
-                    : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    ? "bg-indigo-500/15 text-indigo-300 border-indigo-500/30"
+                    : "bg-indigo-50 text-indigo-700 border-indigo-200"
                 }`}
               >
                 AI Tech Tutor
@@ -260,7 +260,7 @@ export default function PublicNavbar({
                 setMobileMenuOpen(false);
                 onStartLearning?.();
               }}
-              className="hidden sm:inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold px-3 sm:px-3.5 py-2 rounded-xl shadow-xs transition whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+              className="hidden sm:inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold px-3 sm:px-3.5 py-2 rounded-xl shadow-xs transition whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
             >
               <span>{t.startLearning}</span>
               <ArrowRight className="w-4 h-4 shrink-0" />
@@ -311,14 +311,14 @@ export default function PublicNavbar({
               }`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-xs shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs shrink-0">
                   <Zap className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
                   <div className="font-bold text-base tracking-tight truncate">SkillVolt</div>
                   <div
                     className={`text-[11px] font-medium truncate ${
-                      isDark ? "text-emerald-300" : "text-emerald-700"
+                      isDark ? "text-indigo-300" : "text-indigo-700"
                     }`}
                   >
                     AI Tech Tutor
@@ -552,7 +552,7 @@ export default function PublicNavbar({
                   setMobileMenuOpen(false);
                   onStartLearning?.();
                 }}
-                className="w-full inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold px-4 py-3 rounded-2xl shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
+                className="w-full inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-4 py-3 rounded-2xl shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
               >
                 <span>{t.startLearning}</span>
                 <ArrowRight className="w-4 h-4 shrink-0" />

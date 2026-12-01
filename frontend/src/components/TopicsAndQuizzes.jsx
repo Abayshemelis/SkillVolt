@@ -66,7 +66,7 @@ export default function TopicsAndQuizzes({
       <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-10 sm:space-y-12">
         <section>
           <div className="flex items-center gap-2 mb-5">
-            <BookOpen className="w-5 h-5 text-emerald-600" />
+            <BookOpen className="w-5 h-5 text-indigo-600" />
             <h2 className="text-xl font-bold text-slate-900">
               {isAm ? "የቴክኖሎጂ ርዕሶች" : "Technology Learning Topics"}
             </h2>
@@ -79,7 +79,7 @@ export default function TopicsAndQuizzes({
                 className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs flex flex-col justify-between"
               >
                 <div>
-                  <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700">
+                  <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700">
                     {topic.category}
                   </span>
                   <h3 className="mt-2.5 font-bold text-lg text-slate-900">
@@ -97,7 +97,7 @@ export default function TopicsAndQuizzes({
                           href={r.source_url}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-xs text-sky-700 hover:underline"
+                          className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:underline"
                         >
                           <ExternalLink className="w-3 h-3" />
                           {r.title}
@@ -118,7 +118,7 @@ export default function TopicsAndQuizzes({
                       language
                     );
                   }}
-                  className="mt-4 inline-flex items-center justify-center gap-1.5 text-sm font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 py-2 px-3.5 rounded-xl transition"
+                  className="mt-4 inline-flex items-center justify-center gap-1.5 text-sm font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 py-2 px-3.5 rounded-xl transition"
                 >
                   <MessageSquare className="w-4 h-4" />
                   {isAm ? "በAI መምህር ተማር" : "Learn with AI Tutor"}
@@ -153,7 +153,7 @@ export default function TopicsAndQuizzes({
                         key={opt}
                         className={`flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer text-sm transition ${
                           answers[quiz.id] === opt
-                            ? "border-emerald-500 bg-emerald-50/50"
+                            ? "border-indigo-500 bg-indigo-50/50"
                             : "border-slate-200 hover:bg-slate-50"
                         }`}
                       >
@@ -176,7 +176,7 @@ export default function TopicsAndQuizzes({
                     <button
                       type="button"
                       onClick={() => handleSubmitQuiz(quiz.id)}
-                      className="bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold px-4 py-2 rounded-xl transition"
+                      className="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-4 py-2 rounded-xl transition"
                     >
                       {isAm ? "መልስ አረጋግጥ" : "Check Answer"}
                     </button>

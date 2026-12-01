@@ -143,7 +143,7 @@ export default function Dashboard({
             </button>
             <span className="text-slate-300 hidden sm:inline">/</span>
             <div className="inline-flex items-center gap-2 min-w-0">
-              <span className="w-8 h-8 rounded-xl bg-emerald-600 text-white inline-flex items-center justify-center shrink-0">
+              <span className="w-8 h-8 rounded-xl bg-indigo-600 text-white inline-flex items-center justify-center shrink-0">
                 <Zap className="w-4 h-4" />
               </span>
               <span className="font-semibold text-slate-900 text-sm sm:text-base truncate">
@@ -174,7 +174,7 @@ export default function Dashboard({
             <button
               type="button"
               onClick={() => onOpenLearn()}
-              className="hidden sm:inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 px-3 sm:px-3.5 py-2 rounded-xl transition"
+              className="hidden sm:inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 px-3 sm:px-3.5 py-2 rounded-xl transition"
             >
               <MessageSquare className="w-4 h-4" />
               <span>{isAm ? "ተማር" : "Ask Tutor"}</span>
@@ -233,7 +233,7 @@ export default function Dashboard({
               }`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <span className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
                   <Zap className="w-5 h-5" />
                 </span>
                 <div className="min-w-0">
@@ -384,7 +384,7 @@ export default function Dashboard({
                   setMobileMenuOpen(false);
                   onOpenLearn();
                 }}
-                className="w-full inline-flex items-center justify-center gap-2 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 px-4 py-3 rounded-2xl shadow-sm transition"
+                className="w-full inline-flex items-center justify-center gap-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 px-4 py-3 rounded-2xl shadow-sm transition"
               >
                 <MessageSquare className="w-4 h-4" />
                 <span>{isAm ? "AI መምህርን ጠይቅ" : "Ask AI Tutor"}</span>
@@ -414,7 +414,7 @@ export default function Dashboard({
       <main className="flex-1 w-full flex flex-col bg-white">
         {loading && !data ? (
           <div className="flex-1 flex items-center justify-center gap-2 text-sm text-slate-600 py-20">
-            <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
+            <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
             <span>{isAm ? "የመማር ሂደትዎን በመጫን ላይ..." : "Loading your learning space..."}</span>
           </div>
         ) : error && !data ? (
@@ -432,7 +432,7 @@ export default function Dashboard({
                 <button
                   type="button"
                   onClick={() => onOpenLearn()}
-                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition"
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition"
                 >
                   {isAm ? "ወደ መማሪያ ሂድ" : "Open SkillVolt Tutor"}
                 </button>
@@ -486,7 +486,7 @@ export default function Dashboard({
                   </div>
                   <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-emerald-600 transition-all"
+                      className="h-full rounded-full bg-indigo-600 transition-all"
                       style={{ width: `${masteryPct}%` }}
                     />
                   </div>
@@ -581,7 +581,7 @@ export default function Dashboard({
                     <button
                       type="button"
                       onClick={() => onOpenLearn()}
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 rounded-xl transition"
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 rounded-xl transition"
                     >
                       <span>{isAm ? "አዲስ ጥያቄ ጠይቅ" : "Start new question"}</span>
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -612,7 +612,7 @@ export default function Dashboard({
                             <button
                               type="button"
                               onClick={() => onOpenLearn(rec.sample_question)}
-                              className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 rounded-lg transition"
+                              className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 rounded-lg transition"
                             >
                               <span>{isAm ? "በAI መምህር ተማር" : "Ask about this"}</span>
                               <ArrowRight className="w-3.5 h-3.5" />
