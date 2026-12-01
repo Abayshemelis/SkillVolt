@@ -616,7 +616,7 @@ export default function AnalyticsDashboard({ isAm }) {
                 </p>
               </div>
 
-              <div className="lg:col-span-7 grid grid-cols-3 gap-6 sm:gap-8">
+              <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-8">
                 {[
                   { label: "Weekly Active (WAU)", sub: "Last 7 days", val: activeSummary.wau ?? 0 },
                   { label: "Monthly Active (MAU)", sub: "Last 30 days", val: activeSummary.mau ?? 0 },
@@ -662,7 +662,7 @@ export default function AnalyticsDashboard({ isAm }) {
                 </p>
               </div>
 
-              <div className="lg:col-span-5 grid grid-cols-3 gap-4">
+              <div className="lg:col-span-5 grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <div className="text-xs text-slate-500">Returning</div>
                   <div className="text-xl sm:text-2xl font-bold tabular-nums text-slate-900 mt-0.5">
@@ -725,7 +725,7 @@ export default function AnalyticsDashboard({ isAm }) {
                 </p>
               </div>
 
-              <div className="lg:col-span-5 grid grid-cols-3 gap-4">
+              <div className="lg:col-span-5 grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <div className="text-xs text-slate-500">New Signups</div>
                   <div className="text-xl sm:text-2xl font-bold tabular-nums text-slate-900 mt-0.5">

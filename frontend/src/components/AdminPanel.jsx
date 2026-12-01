@@ -207,7 +207,7 @@ export default function AdminPanel({
   // Shared top shell header
   const renderShellHeader = (showTabs = false) => (
     <header className="bg-white border-b border-slate-200 sticky top-0 z-20">
-      <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 h-15 flex items-center justify-between gap-3">
+      <div className="w-full px-4 sm:px-6 lg:px-8 h-15 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -254,7 +254,7 @@ export default function AdminPanel({
 
       {showTabs && (
         <div className="border-t border-slate-100">
-          <nav className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 flex items-center gap-1 overflow-x-auto">
+          <nav className="w-full px-4 sm:px-6 lg:px-8 flex items-center gap-1 overflow-x-auto">
             {tabs.map((t) => {
               const active = tab === t.id;
               return (
@@ -409,7 +409,7 @@ export default function AdminPanel({
     <div className="min-h-screen bg-slate-50">
       {renderShellHeader(true)}
 
-      <main className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-7 space-y-6">
+      <main className="w-full px-4 sm:px-6 lg:px-8 py-7 space-y-6">
         {error && tab !== "analytics" && (
           <div className="bg-rose-50 border border-rose-200 text-rose-800 text-sm rounded-xl px-4 py-3">
             {error}

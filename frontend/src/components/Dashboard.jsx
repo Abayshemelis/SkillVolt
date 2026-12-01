@@ -105,10 +105,10 @@ export default function Dashboard({
   const passedQuizzes = quizResults.filter((q) => q.correct).length;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      {/* Clean Sticky Header */}
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-20">
-        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2">
+    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+      {/* Clean Sticky Full-Width Header */}
+      <header className="bg-white border-b border-slate-200 sticky top-0 z-20 w-full">
+        <div className="w-full px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
@@ -161,43 +161,45 @@ export default function Dashboard({
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-3 sm:px-6 py-6 sm:py-8">
+      <main className="flex-1 w-full flex flex-col bg-white">
         {loading && !data ? (
-          <div className="bg-white border border-slate-200 rounded-2xl flex items-center justify-center gap-2 text-sm text-slate-600 py-20">
+          <div className="flex-1 flex items-center justify-center gap-2 text-sm text-slate-600 py-20">
             <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
             <span>{isAm ? "የመማር ሂደትዎን በመጫን ላይ..." : "Loading your learning space..."}</span>
           </div>
         ) : error && !data ? (
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 max-w-lg mx-auto text-center space-y-4">
-            <div className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3">
-              {error}
-            </div>
-            <p className="text-sm text-slate-600">
-              {isAm
-                ? "የግል የመማር ታሪክዎን ለማየት በSkillVolt መለያዎ ይግቡ።"
-                : "Sign in through the SkillVolt Tutor to view your saved progress, quiz scores, and conversations."}
-            </p>
-            <div className="flex flex-wrap justify-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => onOpenLearn()}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition"
-              >
-                {isAm ? "ወደ መማሪያ ሂድ" : "Open SkillVolt Tutor"}
-              </button>
-              <button
-                type="button"
-                onClick={onBackHome}
-                className="px-4 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-medium transition"
-              >
-                {isAm ? "ወደ ዋናው ገጽ" : "Back Home"}
-              </button>
+          <div className="flex-1 flex items-center justify-center px-4 py-12">
+            <div className="bg-slate-50 border border-slate-200 rounded-2xl p-6 sm:p-8 max-w-lg w-full text-center space-y-4">
+              <div className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3">
+                {error}
+              </div>
+              <p className="text-sm text-slate-600">
+                {isAm
+                  ? "የግል የመማር ታሪክዎን ለማየት በSkillVolt መለያዎ ይግቡ።"
+                  : "Sign in through the SkillVolt Tutor to view your saved progress, quiz scores, and conversations."}
+              </p>
+              <div className="flex flex-wrap justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => onOpenLearn()}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition"
+                >
+                  {isAm ? "ወደ መማሪያ ሂድ" : "Open SkillVolt Tutor"}
+                </button>
+                <button
+                  type="button"
+                  onClick={onBackHome}
+                  className="px-4 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-medium transition"
+                >
+                  {isAm ? "ወደ ዋናው ገጽ" : "Back Home"}
+                </button>
+              </div>
             </div>
           </div>
         ) : (
           data && (
-            /* Single Calm Window Frame — borderless inner rows separated by subtle hairlines */
-            <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden divide-y divide-slate-100">
+            /* Full-Window Canvas — spans 100% width and height with borderless inner sections */
+            <div className="flex-1 w-full bg-white divide-y divide-slate-100">
               {error && (
                 <div className="px-5 sm:px-7 py-3 bg-rose-50 text-rose-800 text-xs sm:text-sm">
                   {error}
