@@ -9,7 +9,6 @@ import {
   Layers,
   Mic,
   Sliders,
-  Sparkles,
   Target,
   Users,
   Volume2,
@@ -131,8 +130,7 @@ export default function AboutPage({
         <section className="bg-white border-b border-slate-200">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-7 space-y-5">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs sm:text-sm font-semibold">
-                <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />
+              <div className="inline-flex items-center px-3.5 py-1.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs sm:text-sm font-semibold">
                 <span>{isAm ? "ስለ SkillVolt" : "About SkillVolt"}</span>
               </div>
 

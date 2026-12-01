@@ -9,7 +9,6 @@ import {
   Image as ImageIcon,
   MessageSquare,
   Mic,
-  Sparkles,
   Volume2,
 } from "lucide-react";
 
@@ -83,8 +82,7 @@ export default function LandingPage({
       {/* Hero */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-8 sm:pt-12 pb-14 sm:pb-20">
         <div className="text-center max-w-3xl mx-auto">
-          <div className="inline-flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-100/80 text-amber-900 text-xs sm:text-sm font-medium mb-5 sm:mb-6 border border-amber-200/80 max-w-full">
-            <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
+          <div className="inline-flex items-center justify-center px-3.5 py-1.5 rounded-full bg-amber-100/80 text-amber-900 text-xs sm:text-sm font-medium mb-5 sm:mb-6 border border-amber-200/80 max-w-full">
             <span>{t.badge}</span>
           </div>
 

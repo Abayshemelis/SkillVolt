@@ -21,7 +21,6 @@ import {
   Send,
   Share2,
   Shield,
-  Sparkles,
   ThumbsDown,
   ThumbsUp,
   Trash2,
@@ -933,9 +932,6 @@ export default function LearningInterface({
         <div className="flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-6 py-4 sm:py-6 space-y-4 sm:space-y-5">
           {messages.length === 0 && (
             <div className="max-w-2xl mx-auto text-center py-6 sm:py-10 px-1">
-              <div className="w-12 h-12 rounded-2xl bg-indigo-100 text-indigo-700 flex items-center justify-center mx-auto mb-4">
-                <Sparkles className="w-6 h-6" />
-              </div>
               <h2 className="text-lg sm:text-xl font-bold text-slate-900">
                 {t.emptyTitle}
               </h2>

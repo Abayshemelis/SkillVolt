@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { AlertCircle, BookOpen, Globe, Loader2, Lock, ShieldCheck, Sparkles, Zap } from "lucide-react";
+import { AlertCircle, BookOpen, Globe, Loader2, Lock, ShieldCheck, Zap } from "lucide-react";
 import { api } from "../services/api";
 import Footer from "./Footer";
 import PublicNavbar from "./PublicNavbar";
@@ -200,8 +200,7 @@ export default function LoginPage({
                     : "bg-[#F8FAFC] border-slate-200"
                 }`}
               >
-                <div className="flex items-center gap-2 text-xs font-semibold text-[#4F46E5]">
-                  <Sparkles className="w-4 h-4 shrink-0" />
+                <div className="text-xs font-semibold text-[#4F46E5]">
                   <span>{isAm ? "የAI የቴክኖሎጂ መምህር" : "AI Tutor & Visual Help"}</span>
                 </div>
                 <p

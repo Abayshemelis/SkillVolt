@@ -12,7 +12,6 @@ import {
   Menu,
   MessageSquare,
   RefreshCw,
-  Sparkles,
   X,
   Zap,
 } from "lucide-react";
@@ -747,12 +746,9 @@ export default function Dashboard({
               {/* Learning Progress Ledger */}
               {data.progress.length > 0 && (
                 <section className="px-5 sm:px-7 py-6 space-y-4">
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-emerald-600" />
-                    <h2 className="text-base font-semibold text-slate-900">
-                      {isAm ? "የትምህርት ሂደት መዝገብ" : "Learning Progress"}
-                    </h2>
-                  </div>
+                  <h2 className="text-base font-semibold text-slate-900">
+                    {isAm ? "የትምህርት ሂደት መዝገብ" : "Learning Progress"}
+                  </h2>
                   <div className="divide-y divide-slate-100">
                     {data.progress.map((p) => (
                       <div
