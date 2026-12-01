@@ -833,32 +833,39 @@ export default function LearningInterface({
       {/* Main Learning Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Controls Bar */}
-        <header className="bg-white border-b border-slate-200 px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 md:hidden shrink-0">
-            <button
-              type="button"
-              onClick={() => setMobileSidebarOpen(true)}
-              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-700"
-              title={isAm ? "ዝርዝር ክፈት" : "Open sidebar"}
-              aria-label="Open sidebar"
-            >
-              <PanelLeftOpen className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={onBackHome}
-              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-700"
-              title={t.backHome}
-              aria-label={t.backHome}
-            >
-              <ArrowLeft className="w-5 h-5" />
-            </button>
-            <span className="font-bold text-slate-900 text-sm sm:text-base">
-              SkillVolt
-            </span>
+        <header className="bg-white border-b border-slate-200 px-3 sm:px-4 py-2.5 flex flex-col md:flex-row md:items-center md:justify-between gap-2">
+          <div className="w-full flex items-center justify-between gap-2 md:hidden">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileSidebarOpen(true)}
+                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 shrink-0"
+                title={isAm ? "ዝርዝር ክፈት" : "Open menu"}
+                aria-label="Open menu"
+              >
+                <PanelLeftOpen className="w-4 h-4" />
+                <span>{isAm ? "ሜኑ" : "Menu"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onBackHome}
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-700 shrink-0"
+                title={t.backHome}
+                aria-label={t.backHome}
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+              <span className="font-bold text-slate-900 text-sm sm:text-base truncate">
+                SkillVolt
+              </span>
+            </div>
+
+            {onToggleTheme && (
+              <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5 min-w-0">
+          <div className="grid grid-cols-3 gap-1.5 w-full md:w-auto md:flex md:flex-wrap md:items-center md:gap-2.5 min-w-0">
             {/* Language Selector (FR-04, FR-17) */}
             <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600 min-w-0">
               <span className="hidden lg:inline">{t.languageLabel}</span>
@@ -867,7 +874,7 @@ export default function LearningInterface({
                 title={t.languageLabel}
                 value={language}
                 onChange={(e) => onLanguageChange(e.target.value)}
-                className="max-w-[115px] sm:max-w-[170px] lg:max-w-none truncate bg-slate-100 border border-slate-200 rounded-lg px-2 sm:px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="w-full md:w-auto md:max-w-[170px] lg:max-w-none truncate bg-slate-100 border border-slate-200 rounded-lg px-2 sm:px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
                 {(languages.length > 0
                   ? languages.filter((l) => l.is_active)
@@ -897,7 +904,7 @@ export default function LearningInterface({
                 title={t.levelLabel}
                 value={learningLevel}
                 onChange={(e) => onLearningLevelChange(e.target.value)}
-                className="max-w-[105px] sm:max-w-[140px] lg:max-w-none truncate bg-slate-100 border border-slate-200 rounded-lg px-2 sm:px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="w-full md:w-auto md:max-w-[140px] lg:max-w-none truncate bg-slate-100 border border-slate-200 rounded-lg px-2 sm:px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
                 <option value="beginner">{t.levelBeginner}</option>
                 <option value="intermediate">{t.levelIntermediate}</option>
@@ -913,7 +920,7 @@ export default function LearningInterface({
                 title={t.termsLabel}
                 value={techTermMode}
                 onChange={(e) => onTechTermModeChange(e.target.value)}
-                className="max-w-[120px] sm:max-w-[180px] lg:max-w-none truncate bg-slate-100 border border-slate-200 rounded-lg px-2 sm:px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="w-full md:w-auto md:max-w-[180px] lg:max-w-none truncate bg-slate-100 border border-slate-200 rounded-lg px-2 sm:px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
                 <option value="mixed">{t.termsMixed}</option>
                 <option value="english">{t.termsEnglish}</option>
@@ -922,7 +929,9 @@ export default function LearningInterface({
             </label>
           </div>
           {onToggleTheme && (
-            <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+            <div className="hidden md:flex shrink-0">
+              <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+            </div>
           )}
         </header>
 

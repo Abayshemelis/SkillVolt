@@ -5,11 +5,14 @@ import {
   BookOpen,
   Check,
   CheckCircle2,
+  ChevronRight,
   Compass,
   Loader2,
+  Menu,
   MessageSquare,
   RefreshCw,
   Sparkles,
+  X,
   Zap,
 } from "lucide-react";
 import { api } from "../services/api";
@@ -60,10 +63,12 @@ export default function Dashboard({
   onToggleTheme,
 }) {
   const isAm = language === "am";
+  const isDark = theme === "dark";
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [markingId, setMarkingId] = useState(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const loadDashboard = () => {
     setLoading(true);
@@ -78,6 +83,20 @@ export default function Dashboard({
   useEffect(() => {
     loadDashboard();
   }, []);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") setMobileMenuOpen(false);
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [mobileMenuOpen]);
 
   const markComplete = async (topicId) => {
     if (markingId) return;
@@ -105,7 +124,7 @@ export default function Dashboard({
   const passedQuizzes = quizResults.filter((q) => q.correct).length;
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 overflow-x-hidden">
       {/* Clean Sticky Full-Width Header */}
       <header className="bg-white border-b border-slate-200 sticky top-0 z-20 w-full">
         <div className="w-full px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
@@ -114,15 +133,15 @@ export default function Dashboard({
               type="button"
               onClick={onBackHome}
               aria-label={isAm ? "ወደ ዋናው ገጽ" : "Back to Home"}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition shrink-0"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span className="hidden sm:inline">{isAm ? "መነሻ" : "Home"}</span>
+              <span>{isAm ? "መነሻ" : "Home"}</span>
             </button>
             <span className="text-slate-300 hidden sm:inline">/</span>
             <div className="inline-flex items-center gap-2 min-w-0">
-              <span className="w-7 h-7 rounded-lg bg-emerald-600 text-white inline-flex items-center justify-center shrink-0">
-                <Zap className="w-3.5 h-3.5" />
+              <span className="w-8 h-8 rounded-xl bg-emerald-600 text-white inline-flex items-center justify-center shrink-0">
+                <Zap className="w-4 h-4" />
               </span>
               <span className="font-semibold text-slate-900 text-sm sm:text-base truncate">
                 {isAm ? "የመማር ዳሽቦርድ" : "My Learning"}
@@ -136,7 +155,7 @@ export default function Dashboard({
               onClick={loadDashboard}
               title={isAm ? "አድስ" : "Refresh"}
               aria-label="Refresh dashboard"
-              className="p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition"
+              className="hidden sm:inline-flex p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
             </button>
@@ -144,7 +163,7 @@ export default function Dashboard({
             <button
               type="button"
               onClick={onOpenTopics}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs sm:text-sm font-medium text-slate-700 transition"
+              className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs sm:text-sm font-medium text-slate-700 transition"
             >
               <BookOpen className="w-4 h-4 text-indigo-600" />
               <span>{isAm ? "ርዕሶች" : "Topics"}</span>
@@ -152,14 +171,204 @@ export default function Dashboard({
             <button
               type="button"
               onClick={() => onOpenLearn()}
-              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 px-3 sm:px-3.5 py-2 rounded-xl transition"
+              className="hidden sm:inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 px-3 sm:px-3.5 py-2 rounded-xl transition"
             >
               <MessageSquare className="w-4 h-4" />
               <span>{isAm ? "ተማር" : "Ask Tutor"}</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open learning menu"
+              aria-expanded={mobileMenuOpen}
+              className={`md:hidden inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition shrink-0 ${
+                isDark
+                  ? "border-[#2e2e2e] bg-[#1a1a1a] text-zinc-100 hover:bg-[#242424]"
+                  : "border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100"
+              }`}
+            >
+              <Menu className="w-4 h-4" />
+              <span>{isAm ? "ሜኑ" : "Menu"}</span>
+            </button>
           </div>
         </div>
       </header>
+
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-50 md:hidden flex justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Learning menu"
+        >
+          <div
+            className="fixed inset-0 bg-slate-950/55 backdrop-blur-xs"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <nav
+            aria-label="Learning navigation"
+            className={`relative w-full max-w-[320px] h-full flex flex-col border-l shadow-2xl overflow-y-auto ${
+              isDark
+                ? "bg-[#111111] border-[#262626] text-white"
+                : "bg-white border-slate-200 text-slate-900"
+            }`}
+          >
+            <div
+              className={`px-4 py-4 border-b flex items-center justify-between gap-2 ${
+                isDark ? "border-[#262626]" : "border-slate-100"
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                  <Zap className="w-5 h-5" />
+                </span>
+                <div className="min-w-0">
+                  <div className="font-bold text-base truncate">
+                    {isAm ? "የመማር ዳሽቦርድ" : "My Learning"}
+                  </div>
+                  <div
+                    className={`text-[11px] truncate ${
+                      isDark ? "text-zinc-400" : "text-slate-500"
+                    }`}
+                  >
+                    SkillVolt
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Close menu"
+                className={`p-2 rounded-xl border transition ${
+                  isDark
+                    ? "border-[#2e2e2e] bg-[#1a1a1a] text-zinc-200 hover:bg-[#242424]"
+                    : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                }`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {data?.user?.email && (
+              <div
+                className={`mx-4 mt-4 p-3 rounded-2xl border ${
+                  isDark
+                    ? "bg-[#191919] border-[#2a2a2a]"
+                    : "bg-slate-50 border-slate-200"
+                }`}
+              >
+                <div className="text-xs font-semibold truncate">
+                  {learnerName || data.user.email}
+                </div>
+                <div
+                  className={`text-[11px] truncate mt-0.5 ${
+                    isDark ? "text-zinc-400" : "text-slate-500"
+                  }`}
+                >
+                  {data.user.email}
+                </div>
+              </div>
+            )}
+
+            <div className="p-4 space-y-2 flex-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onBackHome();
+                }}
+                className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl border text-sm font-medium transition text-left ${
+                  isDark
+                    ? "bg-[#171717] border-[#262626] text-zinc-200 hover:bg-[#1f1f1f]"
+                    : "bg-white border-slate-100 text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <span
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                      isDark ? "bg-slate-800 text-slate-200" : "bg-slate-100 text-slate-600"
+                    }`}
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </span>
+                  <span className="truncate">{isAm ? "ወደ ዋናው ገጽ" : "Back to Home"}</span>
+                </span>
+                <ChevronRight className="w-4 h-4 opacity-50 shrink-0" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenTopics();
+                }}
+                className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl border text-sm font-medium transition text-left ${
+                  isDark
+                    ? "bg-[#171717] border-[#262626] text-zinc-200 hover:bg-[#1f1f1f]"
+                    : "bg-white border-slate-100 text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <span
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                      isDark ? "bg-indigo-500/20 text-indigo-300" : "bg-indigo-50 text-indigo-600"
+                    }`}
+                  >
+                    <BookOpen className="w-4 h-4" />
+                  </span>
+                  <span className="truncate">{isAm ? "ርዕሶች እና ፈተናዎች" : "Topics & Quizzes"}</span>
+                </span>
+                <ChevronRight className="w-4 h-4 opacity-50 shrink-0" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  loadDashboard();
+                }}
+                className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl border text-sm font-medium transition text-left ${
+                  isDark
+                    ? "bg-[#171717] border-[#262626] text-zinc-200 hover:bg-[#1f1f1f]"
+                    : "bg-white border-slate-100 text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <span
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                      isDark ? "bg-emerald-500/20 text-emerald-300" : "bg-emerald-50 text-emerald-600"
+                    }`}
+                  >
+                    <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+                  </span>
+                  <span className="truncate">{isAm ? "ሂደትን አድስ" : "Refresh Progress"}</span>
+                </span>
+                <ChevronRight className="w-4 h-4 opacity-50 shrink-0" />
+              </button>
+            </div>
+
+            <div
+              className={`p-4 border-t ${
+                isDark
+                  ? "border-[#262626] bg-[#141414]"
+                  : "border-slate-100 bg-slate-50/70"
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenLearn();
+                }}
+                className="w-full inline-flex items-center justify-center gap-2 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 px-4 py-3 rounded-2xl shadow-sm transition"
+              >
+                <MessageSquare className="w-4 h-4" />
+                <span>{isAm ? "AI መምህርን ጠይቅ" : "Ask AI Tutor"}</span>
+              </button>
+            </div>
+          </nav>
+        </div>
+      )}
 
       <main className="flex-1 w-full flex flex-col bg-white">
         {loading && !data ? (
@@ -212,7 +421,7 @@ export default function Dashboard({
                   <div className="text-xs font-semibold uppercase tracking-wider text-indigo-600">
                     {isAm ? "የግል የመማር ማዕከል" : "Personal Study Space"}
                   </div>
-                  <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 truncate">
+                  <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 break-words">
                     {isAm
                       ? `እንኳን ደህና መጡ${learnerName ? `፣ ${learnerName}` : ""}`
                       : `Welcome back${learnerName ? `, ${learnerName}` : ""}`}

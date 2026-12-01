@@ -256,9 +256,12 @@ export default function App() {
     return (
       <TopicsAndQuizzes
         language={language}
+        onLanguageChange={handleLanguageChange}
+        languages={languages}
         onBackHome={() => setView("landing")}
         onAskTopicQuestion={handleStartLearning}
         onNavigate={setView}
+        user={user}
         contactInfo={contactInfo}
         theme={theme}
         onToggleTheme={toggleTheme}

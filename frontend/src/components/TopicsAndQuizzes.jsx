@@ -1,14 +1,17 @@
 import React, { useEffect, useState } from "react";
-import { ArrowLeft, BookOpen, CheckCircle2, ExternalLink, HelpCircle, MessageSquare } from "lucide-react";
+import { BookOpen, CheckCircle2, ExternalLink, HelpCircle, MessageSquare } from "lucide-react";
 import { api } from "../services/api";
 import Footer from "./Footer";
-import ThemeToggle from "./ThemeToggle";
+import PublicNavbar from "./PublicNavbar";
 
 export default function TopicsAndQuizzes({
   language,
+  onLanguageChange,
+  languages = [],
   onBackHome,
   onAskTopicQuestion,
   onNavigate,
+  user = null,
   contactInfo = null,
   theme = "light",
   onToggleTheme,
@@ -41,27 +44,26 @@ export default function TopicsAndQuizzes({
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50">
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-20 px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={onBackHome}
-          className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 hover:text-emerald-700 shrink-0"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          {isAm ? "ወደ ዋናው ገጽ ተመለስ" : "Back to Home"}
-        </button>
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className="font-bold text-slate-900 text-sm sm:text-base truncate">
-            {isAm ? "የትምህርት ርዕሶች እና ፈተናዎች" : "Learning Topics & Practice Quizzes"}
-          </span>
-          {onToggleTheme && (
-            <ThemeToggle theme={theme} onToggle={onToggleTheme} />
-          )}
-        </div>
-      </header>
+    <div className="min-h-screen flex flex-col bg-slate-50 overflow-x-hidden">
+      <PublicNavbar
+        activeView="topics"
+        fullWidth
+        language={language}
+        onLanguageChange={onLanguageChange}
+        languages={languages}
+        onNavigate={
+          onNavigate ||
+          ((view) => {
+            if (view === "landing") onBackHome?.();
+          })
+        }
+        onStartLearning={() => onAskTopicQuestion?.("", language)}
+        user={user}
+        theme={theme}
+        onToggleTheme={onToggleTheme}
+      />
 
-      <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-12">
+      <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-10 sm:space-y-12">
         <section>
           <div className="flex items-center gap-2 mb-5">
             <BookOpen className="w-5 h-5 text-emerald-600" />
@@ -149,7 +151,7 @@ export default function TopicsAndQuizzes({
                     {quiz.options.map((opt) => (
                       <label
                         key={opt}
-                        className={`flex items-center gap-2.5 p-2.5 rounded-xl border cursor-pointer text-sm transition ${
+                        className={`flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer text-sm transition ${
                           answers[quiz.id] === opt
                             ? "border-emerald-500 bg-emerald-50/50"
                             : "border-slate-200 hover:bg-slate-50"
@@ -163,8 +165,9 @@ export default function TopicsAndQuizzes({
                           onChange={() =>
                             setAnswers((prev) => ({ ...prev, [quiz.id]: opt }))
                           }
+                          className="mt-1 shrink-0"
                         />
-                        <span>{opt}</span>
+                        <span className="min-w-0 break-words">{opt}</span>
                       </label>
                     ))}
                   </div>
@@ -180,12 +183,12 @@ export default function TopicsAndQuizzes({
 
                     {res && (
                       <div
-                        className={`flex items-center gap-2 text-sm font-medium ${
+                        className={`flex items-start gap-2 text-sm font-medium min-w-0 ${
                           res.correct ? "text-emerald-700" : "text-rose-700"
                         }`}
                       >
-                        <CheckCircle2 className="w-4 h-4" />
-                        <span>
+                        <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                        <span className="break-words">
                           {res.correct
                             ? "Correct! "
                             : `Not quite (Answer: ${res.correct_answer}). `}

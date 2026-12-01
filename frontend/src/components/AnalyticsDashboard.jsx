@@ -233,10 +233,10 @@ function InteractiveTrendChart({ title, subtitle, data, series }) {
         </div>
       </div>
 
-      <div className="w-full overflow-x-auto">
+      <div className="w-full overflow-hidden">
         <svg
           viewBox={`0 0 ${width} ${height}`}
-          className="w-full h-48 min-w-[320px] select-none"
+          className="w-full h-40 sm:h-48 select-none"
           role="img"
           aria-label={title}
           onMouseLeave={() => setHoveredIdx(null)}
@@ -554,8 +554,8 @@ export default function AnalyticsDashboard({ isAm }) {
       </div>
 
       {period === "custom" && (
-        <div className="px-5 sm:px-7 py-3 bg-slate-50 flex flex-wrap items-center gap-3 text-xs">
-          <span className="inline-flex items-center gap-1.5 text-slate-600 font-medium">
+        <div className="px-4 sm:px-7 py-3 bg-slate-50 flex flex-wrap items-center gap-2 sm:gap-3 text-xs">
+          <span className="inline-flex items-center gap-1.5 text-slate-600 font-medium w-full sm:w-auto">
             <Calendar className="w-3.5 h-3.5 text-emerald-600" />
             Choose date range:
           </span>
@@ -563,20 +563,20 @@ export default function AnalyticsDashboard({ isAm }) {
             type="date"
             value={customStart}
             onChange={(e) => setCustomStart(e.target.value)}
-            className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-900 bg-white"
+            className="w-full sm:w-auto rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-900 bg-white"
           />
-          <span className="text-slate-400">to</span>
+          <span className="hidden sm:inline text-slate-400">to</span>
           <input
             type="date"
             value={customEnd}
             onChange={(e) => setCustomEnd(e.target.value)}
-            className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-900 bg-white"
+            className="w-full sm:w-auto rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-900 bg-white"
           />
           <button
             type="button"
             onClick={() => loadAnalytics({ period: "custom" })}
             disabled={!customStart || !customEnd}
-            className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium disabled:opacity-50 transition"
+            className="w-full sm:w-auto px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium disabled:opacity-50 transition"
           >
             Apply range
           </button>
@@ -990,21 +990,21 @@ export default function AnalyticsDashboard({ isAm }) {
                       setUserPage(1);
                       loadUsers(userSearch, 1);
                     }}
-                    className="flex items-center gap-2"
+                    className="flex items-center gap-2 w-full sm:w-auto"
                   >
-                    <div className="relative">
+                    <div className="relative flex-1 min-w-0 sm:w-56">
                       <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
                         value={userSearch}
                         onChange={(e) => setUserSearch(e.target.value)}
                         placeholder="Search by email..."
-                        className="pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-slate-50 text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                        className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-slate-50 text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                       />
                     </div>
                     <button
                       type="submit"
-                      className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700 transition"
+                      className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700 transition shrink-0"
                     >
                       Filter
                     </button>
@@ -1016,7 +1016,7 @@ export default function AnalyticsDashboard({ isAm }) {
                       setActivityPage(1);
                       setEventFilter(e.target.value);
                     }}
-                    className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs bg-slate-50 text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full sm:w-auto rounded-xl border border-slate-200 px-3 py-1.5 text-xs bg-slate-50 text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   >
                     <option value="">All Activity Types</option>
                     <option value="UserRegistered">Account Created</option>
