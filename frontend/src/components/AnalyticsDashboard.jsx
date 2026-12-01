@@ -603,13 +603,13 @@ export default function AnalyticsDashboard({ isAm }) {
       ) : (
         overview && (
           <>
-            {/* Full-Width High-Impact KPI Cards */}
+            {/* Full-Width Borderless KPI Cards */}
             <section className="space-y-4">
               {/* 1. Full-Width Audience Hero KPI Card: DAU / WAU / MAU / YAU */}
-              <div className="w-full bg-white border border-emerald-200 border-l-4 border-l-emerald-600 rounded-2xl p-5 sm:p-6 shadow-sm">
+              <div className="w-full bg-white rounded-2xl p-5 sm:p-6 shadow-sm">
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
                   <div className="lg:col-span-4 flex items-start gap-4">
-                    <div className="w-11 h-11 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                    <div className="w-11 h-11 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
                       <Activity className="w-5 h-5" />
                     </div>
                     <div className="min-w-0">
@@ -653,7 +653,7 @@ export default function AnalyticsDashboard({ isAm }) {
                       return (
                         <div
                           key={tier.label}
-                          className="rounded-xl bg-slate-50 border border-slate-100 p-4 flex flex-col justify-between gap-2.5"
+                          className="rounded-xl bg-slate-50 p-4 flex flex-col justify-between gap-2.5"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-xs font-medium text-slate-600">
@@ -678,10 +678,10 @@ export default function AnalyticsDashboard({ isAm }) {
               </div>
 
               {/* 2. Full-Width KPI Card: Period Active Users, Retention & Returning Split */}
-              <div className="w-full bg-white border border-slate-200 border-l-4 border-l-amber-500 rounded-2xl p-5 sm:p-6 shadow-sm">
+              <div className="w-full bg-white rounded-2xl p-5 sm:p-6 shadow-sm">
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
                   <div className="lg:col-span-4 flex items-start gap-4">
-                    <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0">
+                    <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
                       <Award className="w-5 h-5" />
                     </div>
                     <div className="min-w-0">
@@ -694,12 +694,12 @@ export default function AnalyticsDashboard({ isAm }) {
                         </span>
                         {growth.active_users !== undefined && (
                           <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-semibold tabular-nums border ${
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-semibold tabular-nums ${
                               Number(growth.active_users) > 0
-                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                ? "bg-emerald-50 text-emerald-700"
                                 : Number(growth.active_users) < 0
-                                  ? "bg-rose-50 text-rose-700 border-rose-200"
-                                  : "bg-slate-100 text-slate-600 border-slate-200"
+                                  ? "bg-rose-50 text-rose-700"
+                                  : "bg-slate-100 text-slate-600"
                             }`}
                           >
                             {Number(growth.active_users) > 0 && <TrendingUp className="w-3.5 h-3.5" />}
@@ -760,10 +760,10 @@ export default function AnalyticsDashboard({ isAm }) {
               </div>
 
               {/* 3. Full-Width KPI Card: Registered Learners & Signups */}
-              <div className="w-full bg-white border border-slate-200 border-l-4 border-l-sky-500 rounded-2xl p-5 sm:p-6 shadow-sm">
+              <div className="w-full bg-white rounded-2xl p-5 sm:p-6 shadow-sm">
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
                   <div className="lg:col-span-4 flex items-start gap-4">
-                    <div className="w-11 h-11 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 flex items-center justify-center shrink-0">
+                    <div className="w-11 h-11 rounded-xl bg-sky-50 text-sky-700 flex items-center justify-center shrink-0">
                       <UserPlus className="w-5 h-5" />
                     </div>
                     <div className="min-w-0">
@@ -774,7 +774,7 @@ export default function AnalyticsDashboard({ isAm }) {
                         <span className="text-3xl sm:text-4xl font-bold tracking-tight tabular-nums text-slate-900">
                           {curr.total_registered_users ?? 0}
                         </span>
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 tabular-nums">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 tabular-nums">
                           +{curr.new_registrations ?? 0} new
                         </span>
                       </div>
@@ -826,10 +826,10 @@ export default function AnalyticsDashboard({ isAm }) {
               </div>
 
               {/* 4. Full-Width KPI Card: Sessions, Time & Engagement Output */}
-              <div className="w-full bg-white border border-slate-200 border-l-4 border-l-emerald-500 rounded-2xl p-5 sm:p-6 shadow-sm">
+              <div className="w-full bg-white rounded-2xl p-5 sm:p-6 shadow-sm">
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
                   <div className="lg:col-span-4 flex items-start gap-4">
-                    <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0">
+                    <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
                       <Clock className="w-5 h-5" />
                     </div>
                     <div className="min-w-0">
