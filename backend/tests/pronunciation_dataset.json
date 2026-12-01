@@ -1,0 +1,70 @@
+{
+  "languages": {
+    "en": {
+      "name": "English",
+      "speech_locale": "en-US",
+      "samples": [
+        {"category": "everyday_conversation", "text": "Hello! I am glad to help you learn technology step by step today."},
+        {"category": "educational_explanation", "text": "**Important:** ⭐ A firewall acts like a security guard checking network traffic. - Allows safe requests - Blocks suspicious traffic"},
+        {"category": "qa", "text": "Question: What is an API? Answer: An API lets two software apps communicate safely."},
+        {"category": "numbers_and_dates", "text": "On 2026-12-01, the calculation 5 * 4 = 20 finished with 100% accuracy."},
+        {"category": "technical_terminology", "text": "Use HTTPS, DNS, and two-factor authentication on 192.168.1.1."},
+        {"category": "long_paragraph", "text": "Computer networks connect phones, laptops, and servers around the world. When you open a website, your browser asks DNS to turn the domain name into an IP address. Then HTTPS encrypts your request so nobody on public Wi-Fi can read your password."},
+        {"category": "names_and_expressions", "text": "Abebe and Tigist built a digital literacy club in Addis Ababa."}
+      ]
+    },
+    "am": {
+      "name": "Amharic",
+      "speech_locale": "am-ET",
+      "samples": [
+        {"category": "everyday_conversation", "text": "ሰላም! ዛሬ ቴክኖሎጂን በቀላል እና በተግባራዊ መንገድ አብረን እንማራለን።"},
+        {"category": "educational_explanation", "text": "**አስፈላጊ:** ⭐ ፋየርዎል ማለት ኮምፒውተርዎን ከአደገኛ የኢንተርኔት ጥቃቶች የሚጠብቅ የበር ጠባቂ ነው።"},
+        {"category": "qa", "text": "ጥያቄ: IP address ምንድን ነው? መልስ: እያንዳንዱ መሳሪያ በኔትወርክ ውስጥ የሚለይበት ልዩ ቁጥር ነው።"},
+        {"category": "numbers_and_dates", "text": "በ2026-12-01 የተደረገው ስሌት 5 * 4 = 20 እና 50% ውጤት አሳይቷል።"},
+        {"category": "technical_terminology", "text": "ሁልጊዜ HTTPS፣ DNS እና strong password መጠቀም ለሳይበር ደህንነት ወሳኝ ነው።"},
+        {"category": "long_paragraph", "text": "ኢንተርኔት በሚሊዮን የሚቆጠሩ ኮምፒውተሮችን የሚያገናኝ ትልቅ የመረጃ መረብ ነው። አንድ ድረ-ገጽ ሲከፍቱ አሳሽዎ መጀመሪያ DNS በመጠቀም የድረ-ገጹን ስም ወደ IP address ይቀይራል። ከዚያም መረጃው በደህንነት ወደ ስልክዎ ወይም ኮምፒውተርዎ ይደርሳል።"},
+        {"category": "names_and_expressions", "text": "አበበ እና መቅደስ በአዲስ አበባ የSkillVolt የቴክኖሎጂ ትምህርት ይማራሉ።"}
+      ]
+    },
+    "om": {
+      "name": "Afaan Oromo",
+      "speech_locale": "om-ET",
+      "samples": [
+        {"category": "everyday_conversation", "text": "Akkam jirtu! Har'a teeknooloojii haala salphaa fi ifa ta'een waliin baranna."},
+        {"category": "educational_explanation", "text": "**Barbaachisaa:** ⭐ Firewalliin akka waardiyaa balbalaa kan neetworkii kee balaa saayibarii irraa eeguudha."},
+        {"category": "qa", "text": "Gaaffii: DNS maali? Deebii: Maqaa marsariitii gara lakkoofsa IP address tti kan jijjiiruudha."},
+        {"category": "numbers_and_dates", "text": "Guyyaa 2026-12-01tti herregni 5 * 4 = 20 fi bu'aan 75% mirkanaa'eera."},
+        {"category": "technical_terminology", "text": "Yeroo hunda HTTPS, Wi-Fi nageenya qabu fi jecha darbii cimaa fayyadami."},
+        {"category": "long_paragraph", "text": "Neetworkiin kompiitaraa meeshaalee adda addaa walitti hidhee odeeffannoo akka waliif qoodan taasisa. Yeroo marsariitii tokko bantu, browseriin kee duraan dursa maqaa sana DNS fayyadamee gara IP address tti jijjiira. Sana booda odeeffannoon nageenyaan gara keetti dhufa."},
+        {"category": "names_and_expressions", "text": "Bikilaa fi Caaltuun magaalaa Finfinnee keessatti ogummaa dijitaalaa barachaa jiru."}
+      ]
+    },
+    "ti": {
+      "name": "Tigrinya",
+      "speech_locale": "ti-ET",
+      "samples": [
+        {"category": "everyday_conversation", "text": "ሰላም ከመይ ኣለኹም! ሎሚ ብዛዕባ ቴክኖሎጂ ብቀሊል መገዲ ክንመሃር ኢና።"},
+        {"category": "educational_explanation", "text": "**ኣገዳሲ:** ⭐ ፋየርዎል ከም ሓላዊ ማዕጾ ኮይኑ ንኮምፒተርካ ካብ ናይ ኢንተርኔት መጥቃዕቲ ይከላኸል እዩ።"},
+        {"category": "qa", "text": "ሕቶ: API እንታይ እዩ? መልሲ: ክልተ ሶፍትዌራት ብሰላም ንኽዘራረቡ ዘኽእል ድልድል እዩ።"},
+        {"category": "numbers_and_dates", "text": "ብዕለት 2026-12-01 ዝተገብረ ሕሳብ 5 * 4 = 20 ከምኡውን 80% ውጽኢት ሂቡ።"},
+        {"category": "technical_terminology", "text": "ንሳይበር ደሕንነት ኩሉ ግዜ HTTPS፣ DNS ከምኡውን ሓያል መሕለፊ ቃል ተጠቐም።"},
+        {"category": "long_paragraph", "text": "ኢንተርኔት ንብዙሓት ኮምፒተራትን ተንቀሳቐስቲ ስልክታትን ዘራኽብ ዓቢ መርበብ እዩ። ሓደ መርበብ ሓበሬታ ክትከፍት ከለኻ፡ መርበብ መዳህሰሲኻ ብDNS ገይሩ ነቲ ስም ናብ IP address ይቕይሮ። ብድሕሪኡ እቲ ሓበሬታ ብውሑስ መገዲ ናባኻ ይበጽሕ።"},
+        {"category": "names_and_expressions", "text": "ተስፋይን ፍረወይንን ኣብ መቐለ ብSkillVolt ትምህርቲ ቴክኖሎጂ ይመሃሩ ኣለዉ።"}
+      ]
+    },
+    "sid": {
+      "name": "Sidama",
+      "speech_locale": "sid-ET",
+      "samples": [
+        {"category": "everyday_conversation", "text": "Haro! Techinke xawishsha shotunni nna leellishshote garinni rosineemmo."},
+        {"category": "educational_explanation", "text": "**Hasiisannoha:** ⭐ Firewall yinannihu kompiitereke busha internetete gawajjo widoonni agadhanno."},
+        {"category": "qa", "text": "Xa'mo: IP address maati? Dawaro: Mittu mittunku kompiiteri networkete giddo afamanno kiiroti."},
+        {"category": "numbers_and_dates", "text": "2026-12-01 barra shallagu 5 * 4 = 20 nna 90% ikkino."},
+        {"category": "technical_terminology", "text": "Keeraanchimmate HTTPS, DNS nna kaajjado password horoonsi'ri."},
+        {"category": "long_paragraph", "text": "Internete batinye kompiiteroota nna bilbilla xaadissanno jawa xaphoomaati. Websaayite fanteemmo woyte browserinke balaxe DNS horoonsi're su'ma IP address widira soorranno. Hakkiinni mashalaqqe keeraanchimmanni ninkewa daganno."},
+        {"category": "names_and_expressions", "text": "Desta nna Tigisti Hawaasa quchumira SkillVolt teekinolooje rosidhanni no."}
+      ]
+    }
+  }
+}
+

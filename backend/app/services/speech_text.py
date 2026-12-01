@@ -241,7 +241,8 @@ def _ensure_sentence_end(text: str) -> str:
 
 
 def _strip_decorations(text: str) -> str:
-    return _DECORATION_RE.sub("", text)
+    cleaned = text.replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"').replace("«", '"').replace("»", '"')
+    return _DECORATION_RE.sub("", cleaned)
 
 
 def _verbalize_code_line(line: str, terms: Dict[str, str]) -> str:
@@ -435,6 +436,8 @@ def _clean_inline_markdown(line: str, language: str) -> str:
     out = re.sub(r"(^|[\s(])_([^_\n]+?)_(?=$|[\s.,!?;:)])", r"\1\2", out)
 
     out = _format_math_in_prose(out, language)
+    out = re.sub(r"\s+/\s+", ", ", out)
+    out = re.sub(r"([።፣፤])(?=\S)", r"\1 ", out)
     out = re.sub(r"[*`~|]", " ", out)
     return re.sub(r"\s+", " ", out).strip()
 

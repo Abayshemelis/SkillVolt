@@ -215,6 +215,8 @@ function getTerms(language) {
 function stripDecorations(text) {
   // Remove emoji, pictographs, dingbats, box-drawing, variation selectors while preserving Ethiopic/Latin/ASCII
   return text
+    .replace(/[’‘]/g, "'")
+    .replace(/[“”«»]/g, '"')
     .replace(/[\u200B-\u200F\uFE0E\uFE0F\uFEFF]/g, "")
     .replace(/[\u{1F300}-\u{1FAFF}]/gu, "")
     .replace(/[\u2500-\u257F\u25A0-\u25FF\u2600-\u27BF\u2B00-\u2BFF]/g, "")
@@ -442,6 +444,11 @@ function cleanInlineMarkdown(line, language) {
 
   // Math formatting after markdown emphasis is stripped
   out = formatMathInProse(out, language);
+
+  // Clean spaced slashes between bilingual/paired choices ("Sign in / Register" -> "Sign in, Register")
+  out = out.replace(/\s+\/\s+/g, ", ");
+  // Ensure clean pause spacing after Ethiopic punctuation (።፣፤)
+  out = out.replace(/([።፣፤])(?=\S)/g, "$1 ");
 
   // Strip leftover stray formatting chars
   out = out.replace(/[*`~|]/g, " ");

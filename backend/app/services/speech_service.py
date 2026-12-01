@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import importlib.util
 import io
 import logging
+import re
 import struct
 import subprocess
 import tempfile
@@ -12,7 +15,7 @@ import threading
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import httpx
 from fastapi import HTTPException, status
@@ -482,11 +485,13 @@ def transcribe_uploaded_audio(
     )
 
 
-_TTS_VOICE_MAP = {
-    "am": "am-ET-MekdesNeural",
-    "en": "en-US-AriaNeural",
-    "so": "so-SO-UbaxNeural",
+_EDGE_TTS_VOICE_CANDIDATES: Dict[str, List[str]] = {
+    "en": ["en-US-AvaNeural", "en-US-AriaNeural"],
+    "am": ["am-ET-MekdesNeural", "am-ET-AmehaNeural"],
+    "so": ["so-SO-UbaxNeural", "so-SO-MuuseNeural"],
 }
+
+_TTS_VOICE_MAP = {code: voices[0] for code, voices in _EDGE_TTS_VOICE_CANDIDATES.items()}
 
 _MMS_TTS_MODEL_MAP = {
     "om": "facebook/mms-tts-orm",
@@ -498,6 +503,55 @@ _MMS_TTS_MODEL_MAP = {
 
 _mms_tts_cache: Dict[str, tuple] = {}
 _mms_tts_lock = threading.Lock()
+
+# Ethiopic abugida consonant roots (U+1200 .. U+1357 step 8) for local MMS-TTS VITS fallback
+_GEEZ_CONSONANTS: Dict[int, str] = {
+    0x1200: "h", 0x1208: "l", 0x1210: "h", 0x1218: "m", 0x1220: "s", 0x1228: "r",
+    0x1230: "s", 0x1238: "sh", 0x1240: "q", 0x1250: "qh", 0x1260: "b", 0x1268: "v",
+    0x1270: "t", 0x1278: "ch", 0x1280: "h", 0x1290: "n", 0x1298: "ny", 0x12A0: "",
+    0x12A8: "k", 0x12B8: "kh", 0x12C8: "w", 0x12D0: "", 0x12D8: "z", 0x12E0: "zh",
+    0x12E8: "y", 0x12F0: "d", 0x12F8: "j", 0x1300: "j", 0x1308: "g", 0x1320: "t",
+    0x1328: "ch", 0x1330: "p", 0x1338: "ts", 0x1340: "ts", 0x1348: "f", 0x1350: "p",
+}
+_GEEZ_VOWELS = ("e", "u", "i", "a", "e", "", "o", "wa")
+
+
+def _ethiopic_to_roman_for_mms(text: str) -> str:
+    """Convert Ge'ez syllables to phonetic Latin for Meta MMS-TTS VITS tokenizers (27-char vocab)."""
+    out: List[str] = []
+    for ch in text:
+        cp = ord(ch)
+        if 0x1200 <= cp <= 0x1357:
+            base = cp - ((cp - 0x1200) % 8)
+            order = (cp - 0x1200) % 8
+            cons = _GEEZ_CONSONANTS.get(base, "")
+            vowel = _GEEZ_VOWELS[order] if order < len(_GEEZ_VOWELS) else ""
+            if cons == "" and order == 0:
+                out.append("a")
+            else:
+                out.append(cons + vowel)
+        elif ch in {"።", "፧", "!", "?"}:
+            out.append(". ")
+        elif ch in {"፣", "፤", ",", ";", ":"}:
+            out.append(" ")
+        else:
+            out.append(ch.lower())
+    roman = "".join(out)
+    # Keep only characters safe for MMS-TTS VITS character vocabularies
+    roman = re.sub(r"[^a-z0-9'\-\s.]", " ", roman)
+    return re.sub(r"\s+", " ", roman).strip()
+
+
+def _prepare_mms_input(text: str, language_code: str, tokenizer: Any) -> str:
+    """Prepare text matching a Meta MMS-TTS tokenizer's character vocabulary."""
+    lang = language_code.lower()
+    working = _ethiopic_to_roman_for_mms(text) if lang in {"am", "ti"} else text.lower()
+    vocab = getattr(tokenizer, "get_vocab", lambda: {})() or {}
+    if not vocab:
+        return working[:600]
+    filtered = "".join(ch if (ch in vocab or ch == " ") else " " for ch in working)
+    cleaned = re.sub(r"\s+", " ", filtered).strip()
+    return cleaned[:600] or working[:600]
 
 
 def _synthesize_with_mms_tts(text: str, language_code: str) -> bytes:
@@ -529,7 +583,8 @@ def _synthesize_with_mms_tts(text: str, language_code: str) -> bytes:
             _mms_tts_cache[model_id] = cached
         tokenizer, model = cached
 
-    inputs = tokenizer(text[:1000], return_tensors="pt")
+    mms_text = _prepare_mms_input(text, language_code, tokenizer)
+    inputs = tokenizer(mms_text, return_tensors="pt")
     with torch.no_grad():
         waveform = model(**inputs).waveform.squeeze().cpu().numpy()
 
@@ -543,12 +598,85 @@ def _synthesize_with_mms_tts(text: str, language_code: str) -> bytes:
     return buf.getvalue()
 
 
-_ADDIS_TTS_VOICES = {
-    "am": "am-hamen",
-    "om": "om-bikila",
-    "ti": "ti-berhane",
-    "sid": "sid-tigist",
+_ADDIS_TTS_VOICE_CANDIDATES: Dict[str, List[str]] = {
+    "am": ["am-dibora", "am-hamen", "am-makda"],
+    "om": ["om-hawi", "om-bikila", "om-leensaa"],
+    "ti": ["ti-yemane", "ti-berhane", "ti-rahel"],
+    "sid": ["sid-tigist", "sid-selam", "sid-desta"],
 }
+_ADDIS_TTS_VOICES = {code: voices[0] for code, voices in _ADDIS_TTS_VOICE_CANDIDATES.items()}
+
+
+def _split_tts_chunks(text: str, max_chars: int = 320, max_chunks: int = 5) -> List[str]:
+    """Split text along sentence boundaries into short chunks so Addis TTS stays fast and never cuts off."""
+    sentences = [
+        s.strip()
+        for s in re.split(r"(?<=[.!?።፧])\s+", text.strip())
+        if s.strip()
+    ]
+    if not sentences:
+        sentences = [text.strip()]
+
+    chunks: List[str] = []
+    current = ""
+    for sent in sentences:
+        # Sub-split very long sentences by clauses/words
+        if len(sent) > max_chars:
+            words = sent.split()
+            part = ""
+            for word in words:
+                candidate = f"{part} {word}".strip() if part else word
+                if len(candidate) <= max_chars:
+                    part = candidate
+                else:
+                    if part:
+                        chunks.append(part)
+                    part = word[:max_chars]
+            if part:
+                if current and len(current) + 1 + len(part) <= max_chars:
+                    current = f"{current} {part}".strip()
+                else:
+                    if current:
+                        chunks.append(current)
+                    current = part
+            continue
+
+        candidate = f"{current} {sent}".strip() if current else sent
+        if len(candidate) <= max_chars:
+            current = candidate
+        else:
+            if current:
+                chunks.append(current)
+            current = sent
+
+    if current:
+        chunks.append(current)
+    return chunks[:max_chunks]
+
+
+def _strip_id3v2_tag(mp3_bytes: bytes) -> bytes:
+    """Remove leading ID3v2 metadata tag so subsequent MP3 chunks concatenate cleanly."""
+    if len(mp3_bytes) >= 10 and mp3_bytes[:3] == b"ID3":
+        # Synchsafe 28-bit integer size in bytes 6..9
+        size = (
+            ((mp3_bytes[6] & 0x7F) << 21)
+            | ((mp3_bytes[7] & 0x7F) << 14)
+            | ((mp3_bytes[8] & 0x7F) << 7)
+            | (mp3_bytes[9] & 0x7F)
+        )
+        offset = 10 + size
+        if offset < len(mp3_bytes):
+            return mp3_bytes[offset:]
+    return mp3_bytes
+
+
+def _join_mp3_chunks(parts: List[bytes]) -> bytes:
+    if not parts:
+        return b""
+    out = [parts[0]]
+    for part in parts[1:]:
+        out.append(_strip_id3v2_tag(part))
+    return b"".join(out)
 
 
 def _unframe_addis_audio_stream(raw: bytes) -> bytes:
@@ -572,63 +700,105 @@ def _unframe_addis_audio_stream(raw: bytes) -> bytes:
     return out.getvalue() if out.tell() > 0 else raw
 
 
+async def _discover_addis_voice_id(
+    client: httpx.AsyncClient, base: str, api_key: str, language_code: str
+) -> Optional[str]:
+    """Fetch default/available Addis voice ID for a language from /voice/voices."""
+    voices_resp = await client.get(
+        f"{base}/voice/voices",
+        headers={"x-api-key": api_key},
+        params={"language": language_code},
+    )
+    if not voices_resp.is_success:
+        return None
+    vdata = voices_resp.json()
+    items = vdata.get("voices") or vdata.get("data") or (vdata if isinstance(vdata, list) else [])
+    available = [v for v in items if isinstance(v, dict) and v.get("is_available", True)]
+    preferred = next((v for v in available if v.get("is_default")), available[0] if available else None)
+    if preferred:
+        return preferred.get("voice_id") or preferred.get("id")
+    return None
+
+
 async def _synthesize_with_addis_tts(
     text: str, language_code: str
 ) -> tuple[Optional[bytes], Optional[str], Optional[str]]:
-    """Synthesize native-accent MP3 audio via Addis AI Voices 2 (lightweight HTTP, Render-safe)."""
+    """Synthesize native-accent MP3 audio via Addis AI Voices 2 using educational voices and fast sentence chunks."""
     settings = get_settings()
     api_key = (settings.addis_api_key or "").strip()
-    if not api_key or language_code not in {"am", "om", "ti", "sid"}:
-        return None, None, "ADDIS_API_KEY not configured"
+    if not api_key or language_code not in _ADDIS_TTS_VOICE_CANDIDATES:
+        return None, None, "ADDIS_API_KEY not configured" if not api_key else f"Addis AI TTS does not support '{language_code}'"
 
     base = settings.addis_base_url.rstrip("/")
     if not base.endswith("/api/v1"):
         base = f"{base}/api/v1"
 
-    payload: Dict[str, Any] = {
-        "text": text[:2000],
-        "language": language_code,
-        "output_format": "mp3_44100",
-        "client_request_id": str(uuid.uuid4()),
-    }
-    if language_code in _ADDIS_TTS_VOICES:
-        payload["voice_id"] = _ADDIS_TTS_VOICES[language_code]
-
     headers = {
         "x-api-key": api_key,
         "Content-Type": "application/json",
     }
+    chunks = _split_tts_chunks(text)
+    candidates = list(_ADDIS_TTS_VOICE_CANDIDATES.get(language_code, []))
+
+    async def _post_chunk(client: httpx.AsyncClient, chunk_text: str, voice_id: str) -> bytes:
+        resp = await client.post(
+            f"{base}/voice/generations/stream",
+            headers=headers,
+            json={
+                "text": chunk_text,
+                "language": language_code,
+                "voice_id": voice_id,
+                "output_format": "mp3_44100",
+                "client_request_id": str(uuid.uuid4()),
+            },
+        )
+        resp.raise_for_status()
+        audio = _unframe_addis_audio_stream(resp.content)
+        if not audio or len(audio) <= 100:
+            raise ValueError("Addis AI returned empty audio")
+        return audio
+
     try:
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            resp = await client.post(
-                f"{base}/voice/generations/stream",
-                headers=headers,
-                json=payload,
-            )
-            if resp.status_code in {400, 404, 422}:
-                # Discover available voice_id for this language from Addis AI Voices catalog
-                voices_resp = await client.get(
-                    f"{base}/voice/voices",
-                    headers={"x-api-key": api_key},
-                    params={"language": language_code},
-                )
-                if voices_resp.is_success:
-                    vdata = voices_resp.json()
-                    items = vdata.get("voices") or vdata.get("data") or (vdata if isinstance(vdata, list) else [])
-                    if items and isinstance(items[0], dict):
-                        vid = items[0].get("voice_id") or items[0].get("id")
-                        if vid:
-                            payload["voice_id"] = vid
-                            payload["client_request_id"] = str(uuid.uuid4())
-                            resp = await client.post(
-                                f"{base}/voice/generations/stream",
-                                headers=headers,
-                                json=payload,
-                            )
-            resp.raise_for_status()
-            audio_bytes = _unframe_addis_audio_stream(resp.content)
-            if audio_bytes and len(audio_bytes) > 100:
-                return audio_bytes, "audio/mpeg", None
+        async with httpx.AsyncClient(timeout=25.0) as client:
+            last_exc: Optional[Exception] = None
+            tried_discovery = False
+            idx = 0
+            while idx < len(candidates):
+                voice_id = candidates[idx]
+                idx += 1
+                try:
+                    sem = asyncio.Semaphore(3)
+
+                    async def _guarded(c_text: str) -> bytes:
+                        async with sem:
+                            return await _post_chunk(client, c_text, voice_id)
+
+                    chunk_audios = list(await asyncio.gather(*(_guarded(c) for c in chunks)))
+                    combined = _join_mp3_chunks(chunk_audios)
+                    if combined and len(combined) > 100:
+                        return combined, "audio/mpeg", None
+                except httpx.HTTPStatusError as exc:
+                    last_exc = exc
+                    if (
+                        exc.response.status_code in {400, 404, 422}
+                        and idx == len(candidates)
+                        and not tried_discovery
+                    ):
+                        tried_discovery = True
+                        discovered = await _discover_addis_voice_id(client, base, api_key, language_code)
+                        if discovered and discovered not in candidates:
+                            candidates.append(discovered)
+                    if exc.response.status_code in {400, 404, 422}:
+                        continue
+                    raise
+                except Exception as exc:
+                    last_exc = exc
+                    if idx < len(candidates):
+                        continue
+                    raise
+
+            if last_exc is not None:
+                raise last_exc
             return None, None, "Addis AI returned empty audio"
     except httpx.HTTPStatusError as exc:
         body = (exc.response.text or "")[:160]
@@ -651,25 +821,30 @@ async def synthesize_speech(text: str, language_code: str = "en") -> tuple[bytes
             detail="Text for speech synthesis cannot be empty.",
         )
 
-    addis_bytes, addis_mime, addis_err = await _synthesize_with_addis_tts(clean_text, lang_norm)
-    if addis_bytes is not None and addis_mime is not None:
-        return addis_bytes, addis_mime
+    addis_err: Optional[str] = None
+    if lang_norm in _ADDIS_TTS_VOICE_CANDIDATES:
+        addis_bytes, addis_mime, addis_err = await _synthesize_with_addis_tts(clean_text, lang_norm)
+        if addis_bytes is not None and addis_mime is not None:
+            return addis_bytes, addis_mime
 
-    if lang_norm in _TTS_VOICE_MAP:
+    if lang_norm in _EDGE_TTS_VOICE_CANDIDATES:
         try:
             import edge_tts
 
-            voice = _TTS_VOICE_MAP[lang_norm]
-            communicate = edge_tts.Communicate(clean_text[:3500], voice=voice)
-            buf = io.BytesIO()
-            async for chunk in communicate.stream():
-                if chunk.get("type") == "audio":
-                    buf.write(chunk["data"])
-            audio_bytes = buf.getvalue()
-            if audio_bytes:
-                return audio_bytes, "audio/mpeg"
+            for voice in _EDGE_TTS_VOICE_CANDIDATES[lang_norm]:
+                try:
+                    communicate = edge_tts.Communicate(clean_text[:3500], voice=voice)
+                    buf = io.BytesIO()
+                    async for chunk in communicate.stream():
+                        if chunk.get("type") == "audio":
+                            buf.write(chunk["data"])
+                    audio_bytes = buf.getvalue()
+                    if audio_bytes:
+                        return audio_bytes, "audio/mpeg"
+                except Exception as exc:
+                    logger.warning("edge-tts voice %s failed for %s: %s", voice, lang_norm, exc)
         except Exception as exc:
-            logger.warning("edge-tts synthesis failed for %s: %s", lang_norm, exc)
+            logger.warning("edge-tts import/synthesis failed for %s: %s", lang_norm, exc)
 
     if lang_norm in _MMS_TTS_MODEL_MAP:
         try:
@@ -684,19 +859,22 @@ async def synthesize_speech(text: str, language_code: str = "en") -> tuple[bytes
 
     raise HTTPException(
         status_code=status.HTTP_502_BAD_GATEWAY,
-        detail="Could not generate audio right now. Please read the text explanation.",
+        detail=f"Native voice playback for '{lang_norm}' is unavailable right now. Please read the text explanation.",
     )
 
 
 def get_speech_capabilities(language_code: str) -> Dict[str, Any]:
-    """Return speech capability metadata for the requested language."""
+    """Return accurate ASR + TTS capability metadata (verified provider & voice ID) for the requested language."""
     lang = get_language(language_code)
     asr_status = _asr_engine.status()
     configured = server_asr_supports(language_code)
+    addis_configured = bool((get_settings().addis_api_key or "").strip())
+    edge_installed = importlib.util.find_spec("edge_tts") is not None
+    mms_installed = bool(asr_status["dependencies_installed"])
+
     ethio_ready = bool(asr_status["dependencies_installed"] or asr_status["model_loaded"])
     cloud_ready = _gemini_asr_available() or (
-        bool((get_settings().addis_api_key or "").strip())
-        and lang.code in {"am", "om", "ti", "sid"}
+        addis_configured and lang.code in {"am", "om", "ti", "sid"}
     )
     uses_server = configured and (ethio_ready or cloud_ready)
     asr_mode = (
@@ -704,10 +882,35 @@ def get_speech_capabilities(language_code: str) -> Dict[str, Any]:
         if (lang.code == "am" and ethio_ready)
         else ("server_whisper_en" if (lang.code == "en" and ethio_ready) else ("server_cloud_asr" if cloud_ready else "browser_web_speech_api"))
     )
+
+    if lang.code in _ADDIS_TTS_VOICE_CANDIDATES and addis_configured:
+        tts_provider = "addis_ai"
+        tts_voice_id = _ADDIS_TTS_VOICE_CANDIDATES[lang.code][0]
+        native_voice = True
+    elif lang.code in _EDGE_TTS_VOICE_CANDIDATES and edge_installed:
+        tts_provider = "edge_tts"
+        tts_voice_id = _EDGE_TTS_VOICE_CANDIDATES[lang.code][0]
+        native_voice = True
+    elif lang.code in _MMS_TTS_MODEL_MAP and mms_installed:
+        tts_provider = "mms_tts"
+        tts_voice_id = _MMS_TTS_MODEL_MAP[lang.code]
+        native_voice = True
+    elif lang.code == "en":
+        tts_provider = "browser_web_speech_api"
+        tts_voice_id = "en-US"
+        native_voice = True
+    else:
+        tts_provider = "unavailable"
+        tts_voice_id = None
+        native_voice = False
+
     return {
         "language": lang.code,
         "speech_locale": lang.speech_locale,
-        "voice_supported": lang.voice_supported,
+        "voice_supported": native_voice or lang.voice_supported,
+        "native_voice_supported": native_voice,
+        "tts_provider": tts_provider,
+        "tts_voice_id": tts_voice_id,
         "asr_mode": asr_mode,
         "tts_mode": "addis_edge_and_mms_tts",
         "fallback": "text",

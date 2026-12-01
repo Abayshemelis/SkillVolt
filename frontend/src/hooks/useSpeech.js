@@ -5,34 +5,53 @@ import { prepareTextForSpeech } from "../utils/speechText";
 const LOCALE_MAP = {
   en: "en-US",
   am: "am-ET",
+  om: "om-ET",
+  ti: "ti-ET",
+  sid: "sid-ET",
+  so: "so-SO",
+};
+
+const ETHIOPIAN_LANGUAGES = new Set(["am", "om", "ti", "sid", "so"]);
+
+const LANGUAGE_VOICE_NAME_PATTERNS = {
+  am: /amharic|ethiopic|ethiopia|አማርኛ/i,
+  om: /oromo|afaan\s*orom/i,
+  ti: /tigrinya|tigrigna|ትግርኛ/i,
+  sid: /sidam/i,
+  so: /somali|soomaali/i,
 };
 
 function findBestVoice(languageCode) {
   if (typeof window === "undefined" || !window.speechSynthesis) {
     return null;
   }
+  const targetLocale = LOCALE_MAP[languageCode];
+  if (!targetLocale) {
+    // Never silently fall back to an English voice for unmapped languages
+    return null;
+  }
+
   const voices = window.speechSynthesis.getVoices();
   if (!voices?.length) return null;
 
-  const locale = (LOCALE_MAP[languageCode] || "en-US").toLowerCase();
+  const locale = targetLocale.toLowerCase();
   const langPrefix = locale.split("-")[0];
 
   const exact = voices.find((v) => v.lang?.toLowerCase() === locale);
   if (exact) return exact;
 
-  const prefixMatch = voices.find((v) =>
-    v.lang?.toLowerCase().startsWith(`${langPrefix}-`)
-  );
+  const prefixMatch = voices.find((v) => {
+    const vLang = (v.lang || "").toLowerCase();
+    return vLang === langPrefix || vLang.startsWith(`${langPrefix}-`) || vLang.startsWith(`${langPrefix}_`);
+  });
   if (prefixMatch) return prefixMatch;
 
-  if (languageCode === "am") {
-    const ethio = voices.find(
-      (v) =>
-        /amharic|ethiopic|ethiopia|አማርኛ/i.test(v.name || "") ||
-        /am[-_]?et/i.test(v.lang || "")
-    );
-    if (ethio) return ethio;
+  const namePattern = LANGUAGE_VOICE_NAME_PATTERNS[languageCode];
+  if (namePattern) {
+    const byName = voices.find((v) => namePattern.test(v.name || ""));
+    if (byName) return byName;
   }
+
   return null;
 }
 
@@ -352,7 +371,7 @@ export function useSpeech(languageCode) {
   }, [ttsSupported]);
 
   const playServerTts = useCallback(
-    async (id, text) => {
+    async (id, text, nativeBrowserFallback = null) => {
       try {
         setSpeakingId(id);
         const res = await fetch("/api/v1/assistant/tts", {
@@ -381,14 +400,46 @@ export function useSpeech(languageCode) {
         await audio.play();
       } catch (err) {
         stopAudio();
+        if (nativeBrowserFallback) {
+          nativeBrowserFallback();
+          return;
+        }
         setSpeechError(
-          languageCode === "am"
-            ? "የድምጽ ማጫወት አልተሳካም። እባክዎ ማብራሪያውን በጽሑፍ ያንብቡ።"
-            : err?.message || "Audio playback is unavailable right now. Please read the text explanation."
+          err?.message ||
+            (languageCode === "am"
+              ? "የድምጽ ማጫወት አልተሳካም። እባክዎ ማብራሪያውን በጽሑፍ ያንብቡ።"
+              : "Native voice playback is unavailable right now. Please read the text explanation.")
         );
       }
     },
     [languageCode, stopAudio]
+  );
+
+  const speakWithBrowserVoice = useCallback(
+    (id, text, preferredVoice, allowServerFallback = true) => {
+      if (!ttsSupported || !preferredVoice) return false;
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = preferredVoice.lang || LOCALE_MAP[languageCode] || "en-US";
+      utterance.voice = preferredVoice;
+      utterance.rate = languageCode === "en" ? 0.96 : 0.92;
+
+      utterance.onend = () => setSpeakingId(null);
+      utterance.onerror = () => {
+        setSpeakingId(null);
+        if (allowServerFallback) {
+          playServerTts(id, text);
+        } else {
+          setSpeechError("Native browser voice playback failed. Please read the text explanation.");
+        }
+      };
+      setSpeakingId(id);
+      setTimeout(() => {
+        window.speechSynthesis.resume?.();
+        window.speechSynthesis.speak(utterance);
+      }, 40);
+      return true;
+    },
+    [languageCode, playServerTts, ttsSupported]
   );
 
   const speak = useCallback(
@@ -403,38 +454,26 @@ export function useSpeech(languageCode) {
       const text = prepareTextForSpeech(rawText, languageCode);
       if (!text) return;
 
-      const voices = ttsSupported ? window.speechSynthesis.getVoices() : [];
-      const preferred = ttsSupported ? findBestVoice(languageCode) : null;
-      const canUseBrowserTts =
-        ttsSupported &&
-        voices.length > 0 &&
-        (languageCode === "en" || Boolean(preferred));
+      const preferredNativeVoice = ttsSupported ? findBestVoice(languageCode) : null;
 
-      if (!canUseBrowserTts) {
-        playServerTts(id, text);
+      // For Ethiopian / local languages, always use native server TTS (Addis AI / Edge / MMS-TTS)
+      // first, and NEVER fall back to an English voice.
+      if (ETHIOPIAN_LANGUAGES.has(languageCode)) {
+        const nativeFallback = preferredNativeVoice
+          ? () => speakWithBrowserVoice(id, text, preferredNativeVoice, false)
+          : null;
+        playServerTts(id, text, nativeFallback);
         return;
       }
 
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = LOCALE_MAP[languageCode] || "en-US";
-      utterance.rate = languageCode === "am" ? 0.9 : 0.96;
-      if (preferred) {
-        utterance.voice = preferred;
-        utterance.lang = preferred.lang || utterance.lang;
+      // English: use verified native English browser voice when available, otherwise Edge TTS on server
+      if (preferredNativeVoice) {
+        speakWithBrowserVoice(id, text, preferredNativeVoice, true);
+        return;
       }
-
-      utterance.onend = () => setSpeakingId(null);
-      utterance.onerror = () => {
-        setSpeakingId(null);
-        playServerTts(id, text);
-      };
-      setSpeakingId(id);
-      setTimeout(() => {
-        window.speechSynthesis.resume?.();
-        window.speechSynthesis.speak(utterance);
-      }, 40);
+      playServerTts(id, text);
     },
-    [languageCode, playServerTts, speakingId, stopAudio, ttsSupported]
+    [languageCode, playServerTts, speakWithBrowserVoice, speakingId, stopAudio, ttsSupported]
   );
 
   return {

@@ -203,7 +203,11 @@ def test_addis_ai_routing_for_local_language(monkeypatch):
             request=httpx.Request("POST", url),
         )
 
+    async def fake_get(self, url, headers=None, params=None):
+        return httpx.Response(200, json={"data": []}, request=httpx.Request("GET", url))
+
     monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
     import asyncio
     provider = AddisAIProvider(api_key="sk_test_addis", base_url="https://api.addisassistant.com/api/v1")
     result = asyncio.run(provider.generate(TeachingRequest(message="IP address ምንድን ነው?", explanation_language="am")))
@@ -478,7 +482,11 @@ def test_vision_timeout_and_provider_fallback(monkeypatch):
         seen_calls.append((url, model))
         return httpx.Response(404, json={"error": {"message": "Model not found"}}, request=req)
 
+    async def fake_get(self, url, headers=None, params=None):
+        return httpx.Response(200, json={"data": []}, request=httpx.Request("GET", url))
+
     monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
     result = asyncio.run(
         vision_service.analyze_tech_image(
             image_bytes=b"\xff\xd8\xff\xe0\x00\x10JFIF",
@@ -616,6 +624,115 @@ def test_amharic_llm_json_parsing_handles_wrappers_and_malformed_json():
     vision_parsed = _parse_json_or_wrap(nested, "am", "beginner")
     assert vision_parsed["answer"] == "የስክሪንሾት ማብራሪያ።"
     assert vision_parsed["steps"] == ["ቀጥል"]
+
+
+def test_speech_capabilities_report_verified_voices(monkeypatch):
+    from app.core.config import Settings
+    from app.services import speech_service
+
+    with_addis = Settings(addis_api_key="sk_addis_test")
+    monkeypatch.setattr(speech_service, "get_settings", lambda: with_addis)
+    expected = {
+        "en": ("edge_tts", "en-US-AvaNeural"),
+        "am": ("addis_ai", "am-dibora"),
+        "om": ("addis_ai", "om-hawi"),
+        "ti": ("addis_ai", "ti-yemane"),
+        "sid": ("addis_ai", "sid-tigist"),
+    }
+    for code, (exp_provider, exp_voice) in expected.items():
+        caps = speech_service.get_speech_capabilities(code)
+        assert caps["tts_provider"] == exp_provider
+        assert caps["tts_voice_id"] == exp_voice
+        assert caps["native_voice_supported"] is True
+
+    # Without ADDIS_API_KEY, English & Amharic still have Edge TTS native voices
+    without_addis = Settings(addis_api_key="")
+    monkeypatch.setattr(speech_service, "get_settings", lambda: without_addis)
+    am_caps = speech_service.get_speech_capabilities("am")
+    assert am_caps["tts_provider"] == "edge_tts"
+    assert am_caps["tts_voice_id"] == "am-ET-MekdesNeural"
+    en_caps = speech_service.get_speech_capabilities("en")
+    assert en_caps["tts_provider"] in {"edge_tts", "browser_web_speech_api"}
+    assert "en" in (en_caps["tts_voice_id"] or "").lower()
+
+
+def test_multilingual_pronunciation_dataset_and_chunked_tts(monkeypatch):
+    import asyncio
+    import json as pyjson
+    import httpx
+    from app.core.config import Settings
+    from app.services import speech_service
+    from app.services.speech_text import prepare_text_for_speech
+
+    dataset_path = Path(__file__).resolve().parent / "pronunciation_dataset.json"
+    dataset = pyjson.loads(dataset_path.read_text(encoding="utf-8"))
+
+    # Verify every sample across all 5 languages cleans without Markdown/emoji leaks
+    for code, lang_info in dataset["languages"].items():
+        for sample in lang_info["samples"]:
+            cleaned = prepare_text_for_speech(sample["text"], code)
+            assert cleaned
+            for bad_sym in ("**", "⭐", "```"):
+                assert bad_sym not in cleaned
+            if code == "om" and "Har'a" in sample["text"]:
+                assert "Har'a" in cleaned  # Oromo hudhaa apostrophe preserved
+            if code in {"am", "ti"}:
+                assert any("\u1200" <= ch <= "\u137f" for ch in cleaned)  # Ethiopic script preserved
+
+    # Verify long paragraph splitting preserves sentence boundaries and joins MP3 frames cleanly
+    long_text = dataset["languages"]["am"]["samples"][5]["text"] + " " + dataset["languages"]["am"]["samples"][5]["text"]
+    chunks = speech_service._split_tts_chunks(long_text, max_chars=220, max_chunks=5)
+    assert len(chunks) >= 2
+    assert all(len(c) <= 220 for c in chunks)
+
+    fake_id3 = b"ID3\x04\x00\x00\x00\x00\x00\x05EXTRA" + b"\xff\xf3\x64\xc4" + b"\x00" * 120
+    joined = speech_service._join_mp3_chunks([fake_id3, fake_id3])
+    assert joined.count(b"ID3") == 1
+
+    # Mock Addis AI TTS to verify language-specific voice selection and fallback to ti-berhane on 422
+    monkeypatch.setattr(speech_service, "get_settings", lambda: Settings(addis_api_key="sk_addis_test"))
+    seen_voices = []
+
+    async def fake_post(self, url, headers=None, json=None):
+        req = httpx.Request("POST", url)
+        vid = json.get("voice_id")
+        seen_voices.append((json.get("language"), vid))
+        if vid == "ti-yemane":
+            return httpx.Response(422, json={"error": {"message": "unavailable"}}, request=req)
+        return httpx.Response(200, content=b"\xff\xf3\x64\xc4" + b"\x11" * 150, request=req)
+
+    async def fake_get(self, url, headers=None, params=None):
+        return httpx.Response(200, json={"data": []}, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
+    for lang in ("am", "om", "ti", "sid"):
+        audio, mime = asyncio.run(
+            speech_service.synthesize_speech(dataset["languages"][lang]["samples"][1]["text"], lang)
+        )
+        assert mime == "audio/mpeg"
+        assert len(audio) > 100
+
+    assert ("am", "am-dibora") in seen_voices
+    assert ("om", "om-hawi") in seen_voices
+    assert ("ti", "ti-yemane") in seen_voices
+    assert ("ti", "ti-berhane") in seen_voices
+    assert ("sid", "sid-tigist") in seen_voices
+
+
+def test_ethiopic_romanization_only_for_local_mms_fallback():
+    from app.services.speech_service import _ethiopic_to_roman_for_mms, _prepare_mms_input
+
+    class DummyTokenizer:
+        def get_vocab(self):
+            return {ch: idx for idx, ch in enumerate(" abcdefghijklmnopqrstuvwxyz'-_")}
+
+    roman = _ethiopic_to_roman_for_mms("ሰላም። ኢንተርኔት!")
+    assert "selam" in roman
+    assert not any("\u1200" <= ch <= "\u137f" for ch in roman)
+    prepared = _prepare_mms_input("ሰላም። 2026!", "am", DummyTokenizer())
+    assert prepared == "selam"
+
 
 
 
