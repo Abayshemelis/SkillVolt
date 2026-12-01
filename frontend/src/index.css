@@ -26,13 +26,17 @@ html.theme-espresso .bg-gradient-to-b.from-amber-50\/70 {
 html.theme-espresso .bg-white,
 html.theme-espresso .bg-white\/80,
 html.theme-espresso .bg-white\/85,
+html.theme-espresso .bg-white\/90,
+html.theme-espresso .bg-white\/95,
 html.theme-espresso .focus\:bg-white:focus {
   background-color: #1a1a1a;
 }
 
+html.theme-espresso .bg-white\/95,
+html.theme-espresso .bg-white\/90,
 html.theme-espresso .bg-white\/85,
 html.theme-espresso .bg-white\/80 {
-  background-color: rgba(26, 26, 26, 0.92);
+  background-color: rgba(26, 26, 26, 0.94);
 }
 
 html.theme-espresso .bg-slate-100,
@@ -186,7 +190,8 @@ html.theme-espresso .border-indigo-200 {
 html.theme-espresso .text-indigo-600,
 html.theme-espresso .hover\:text-indigo-600:hover,
 html.theme-espresso .text-indigo-700,
-html.theme-espresso .hover\:text-indigo-700:hover {
+html.theme-espresso .hover\:text-indigo-700:hover,
+html.theme-espresso .text-indigo-900 {
   color: #a5b4fc;
 }
 
