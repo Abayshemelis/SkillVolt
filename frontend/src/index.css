@@ -203,3 +203,19 @@ html.theme-espresso .text-rose-800\/90,
 html.theme-espresso .text-rose-900 {
   color: #fecdd3;
 }
+
+html.theme-espresso .border-l-emerald-600 {
+  border-left-color: #10b981;
+}
+
+html.theme-espresso .border-l-emerald-500 {
+  border-left-color: #34d399;
+}
+
+html.theme-espresso .border-l-amber-500 {
+  border-left-color: #f59e0b;
+}
+
+html.theme-espresso .border-l-sky-500 {
+  border-left-color: #38bdf8;
+}

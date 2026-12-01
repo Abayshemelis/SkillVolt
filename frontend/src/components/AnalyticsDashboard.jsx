@@ -1,11 +1,17 @@
 import React, { useCallback, useEffect, useId, useState } from "react";
 import {
+  Activity,
+  Award,
   Calendar,
+  Clock,
   Download,
   Eye,
   Loader2,
   RefreshCw,
   Search,
+  TrendingDown,
+  TrendingUp,
+  UserPlus,
   X,
 } from "lucide-react";
 import { api } from "../services/api";
@@ -597,142 +603,287 @@ export default function AnalyticsDashboard({ isAm }) {
       ) : (
         overview && (
           <>
-            {/* Unified 4-Column Headline Strip (replaces fragmented KPI card walls) */}
-            <section className="bg-white border border-slate-200 rounded-2xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
-              {/* Column 1: DAU / WAU / MAU / YAU */}
-              <div className="p-5 flex flex-col justify-between gap-4">
-                <div>
-                  <div className="text-xs font-medium text-slate-500">
-                    Active Today (DAU)
+            {/* Full-Width High-Impact KPI Cards */}
+            <section className="space-y-4">
+              {/* 1. Full-Width Audience Hero KPI Card: DAU / WAU / MAU / YAU */}
+              <div className="w-full bg-white border border-emerald-200 border-l-4 border-l-emerald-600 rounded-2xl p-5 sm:p-6 shadow-sm">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+                  <div className="lg:col-span-4 flex items-start gap-4">
+                    <div className="w-11 h-11 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                      <Activity className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
+                        Daily Active Learners (DAU)
+                      </div>
+                      <div className="mt-1 flex items-baseline gap-3 flex-wrap">
+                        <span className="text-4xl sm:text-5xl font-bold tracking-tight tabular-nums text-slate-900">
+                          {activeSummary.dau ?? 0}
+                        </span>
+                        <span className="text-xs font-medium text-slate-500">
+                          distinct today
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Verified study actions only — refreshes excluded
+                      </p>
+                    </div>
                   </div>
-                  <div className="mt-1.5 text-3xl font-semibold tracking-tight tabular-nums text-slate-900">
-                    {activeSummary.dau ?? 0}
+
+                  <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {[
+                      {
+                        label: "Weekly Active (WAU)",
+                        sub: "Last 7 days",
+                        val: activeSummary.wau ?? 0,
+                      },
+                      {
+                        label: "Monthly Active (MAU)",
+                        sub: "Last 30 days",
+                        val: activeSummary.mau ?? 0,
+                      },
+                      {
+                        label: "Yearly Active (YAU)",
+                        sub: "Last 365 days",
+                        val: activeSummary.yau ?? 0,
+                      },
+                    ].map((tier) => {
+                      const base = Math.max(1, Number(activeSummary.yau || 0));
+                      const pct = Math.min(100, Math.round((Number(tier.val || 0) / base) * 100));
+                      return (
+                        <div
+                          key={tier.label}
+                          className="rounded-xl bg-slate-50 border border-slate-100 p-4 flex flex-col justify-between gap-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-medium text-slate-600">
+                              {tier.label}
+                            </span>
+                            <span className="text-[11px] text-slate-400">{tier.sub}</span>
+                          </div>
+                          <div className="text-2xl sm:text-3xl font-bold tabular-nums text-slate-900">
+                            {tier.val}
+                          </div>
+                          <div className="h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-emerald-600 transition-all"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Distinct people learning today
-                  </p>
                 </div>
-                <div className="grid grid-cols-3 gap-2 pt-3 border-t border-slate-100 text-xs">
-                  <div>
-                    <div className="text-slate-400">7d (WAU)</div>
-                    <div className="font-semibold tabular-nums text-slate-900">
-                      {activeSummary.wau ?? 0}
+              </div>
+
+              {/* 2. Full-Width KPI Card: Period Active Users, Retention & Returning Split */}
+              <div className="w-full bg-white border border-slate-200 border-l-4 border-l-amber-500 rounded-2xl p-5 sm:p-6 shadow-sm">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+                  <div className="lg:col-span-4 flex items-start gap-4">
+                    <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0">
+                      <Award className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                        Active in Selected Period
+                      </div>
+                      <div className="mt-1 flex items-center gap-2.5 flex-wrap">
+                        <span className="text-3xl sm:text-4xl font-bold tracking-tight tabular-nums text-slate-900">
+                          {curr.active_users ?? 0}
+                        </span>
+                        {growth.active_users !== undefined && (
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-semibold tabular-nums border ${
+                              Number(growth.active_users) > 0
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : Number(growth.active_users) < 0
+                                  ? "bg-rose-50 text-rose-700 border-rose-200"
+                                  : "bg-slate-100 text-slate-600 border-slate-200"
+                            }`}
+                          >
+                            {Number(growth.active_users) > 0 && <TrendingUp className="w-3.5 h-3.5" />}
+                            {Number(growth.active_users) < 0 && <TrendingDown className="w-3.5 h-3.5" />}
+                            {Number(growth.active_users) > 0
+                              ? `+${growth.active_users}%`
+                              : `${growth.active_users}%`}{" "}
+                            vs prior
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-500 mt-1 tabular-nums">
+                        Previous period: {prev.active_users ?? 0} active learners
+                      </p>
                     </div>
                   </div>
-                  <div>
-                    <div className="text-slate-400">30d (MAU)</div>
-                    <div className="font-semibold tabular-nums text-slate-900">
-                      {activeSummary.mau ?? 0}
+
+                  <div className="lg:col-span-5 grid grid-cols-3 gap-3">
+                    <div className="rounded-xl bg-slate-50 p-3.5">
+                      <div className="text-[11px] font-medium text-slate-500">Returning</div>
+                      <div className="text-xl sm:text-2xl font-bold tabular-nums text-slate-900 mt-1">
+                        {curr.returning_users ?? 0}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 p-3.5">
+                      <div className="text-[11px] font-medium text-slate-500">New Active</div>
+                      <div className="text-xl sm:text-2xl font-bold tabular-nums text-slate-900 mt-1">
+                        {curr.new_active_users ?? 0}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 p-3.5">
+                      <div className="text-[11px] font-medium text-slate-500">Retention Rate</div>
+                      <div className="text-xl sm:text-2xl font-bold tabular-nums text-emerald-700 mt-1">
+                        {retention.retention_rate ?? 0}%
+                      </div>
                     </div>
                   </div>
-                  <div>
-                    <div className="text-slate-400">1y (YAU)</div>
-                    <div className="font-semibold tabular-nums text-slate-900">
-                      {activeSummary.yau ?? 0}
+
+                  <div className="lg:col-span-3 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-slate-600">Returning vs First-Time</span>
+                      <span className="font-semibold tabular-nums text-slate-900">
+                        {returningPct}% / {100 - returningPct}%
+                      </span>
+                    </div>
+                    <div className="h-2.5 rounded-full bg-slate-100 overflow-hidden flex">
+                      <div className="h-full bg-emerald-600" style={{ width: `${returningPct}%` }} />
+                      <div className="h-full bg-amber-500" style={{ width: `${100 - returningPct}%` }} />
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 tabular-nums">
+                      <span>Churn: {retention.churn_rate ?? 0}%</span>
+                      <span>
+                        Kept: {retention.retained_users ?? 0}/{retention.previous_active_users ?? 0}
+                      </span>
                     </div>
                   </div>
                 </div>
               </div>
 
-              {/* Column 2: Active in Window + Returning vs New */}
-              <div className="p-5 flex flex-col justify-between gap-4">
-                <div>
-                  <div className="text-xs font-medium text-slate-500">
-                    Active in Period
+              {/* 3. Full-Width KPI Card: Registered Learners & Signups */}
+              <div className="w-full bg-white border border-slate-200 border-l-4 border-l-sky-500 rounded-2xl p-5 sm:p-6 shadow-sm">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+                  <div className="lg:col-span-4 flex items-start gap-4">
+                    <div className="w-11 h-11 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 flex items-center justify-center shrink-0">
+                      <UserPlus className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                        Total Registered Learners
+                      </div>
+                      <div className="mt-1 flex items-center gap-2.5 flex-wrap">
+                        <span className="text-3xl sm:text-4xl font-bold tracking-tight tabular-nums text-slate-900">
+                          {curr.total_registered_users ?? 0}
+                        </span>
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 tabular-nums">
+                          +{curr.new_registrations ?? 0} new
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-1 tabular-nums">
+                        Prior period signups: {prev.new_registrations ?? 0}{" "}
+                        {growth.new_registrations !== undefined
+                          ? `(${Number(growth.new_registrations) > 0 ? `+${growth.new_registrations}%` : `${growth.new_registrations}%`})`
+                          : ""}
+                      </p>
+                    </div>
                   </div>
-                  <div className="mt-1.5 flex items-baseline gap-2.5 flex-wrap">
-                    <span className="text-3xl font-semibold tracking-tight tabular-nums text-slate-900">
-                      {curr.active_users ?? 0}
-                    </span>
-                    <DeltaNote value={growth.active_users} />
+
+                  <div className="lg:col-span-5 grid grid-cols-3 gap-3">
+                    <div className="rounded-xl bg-slate-50 p-3.5">
+                      <div className="text-[11px] font-medium text-slate-500">New Signups</div>
+                      <div className="text-xl sm:text-2xl font-bold tabular-nums text-slate-900 mt-1">
+                        {curr.new_registrations ?? 0}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 p-3.5">
+                      <div className="text-[11px] font-medium text-slate-500">Active Base</div>
+                      <div className="text-xl sm:text-2xl font-bold tabular-nums text-emerald-700 mt-1">
+                        {curr.active_users ?? 0}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 p-3.5">
+                      <div className="text-[11px] font-medium text-slate-500">Inactive Base</div>
+                      <div className="text-xl sm:text-2xl font-bold tabular-nums text-slate-700 mt-1">
+                        {curr.inactive_users ?? 0}
+                      </div>
+                    </div>
                   </div>
-                  <p className="text-xs text-slate-500 mt-1 tabular-nums">
-                    {curr.returning_users ?? 0} returning · {curr.new_active_users ?? 0} first-time
-                  </p>
-                </div>
-                <div className="space-y-1.5 pt-3 border-t border-slate-100">
-                  <div className="flex items-center justify-between text-[11px] text-slate-500">
-                    <span>Returning share</span>
-                    <span className="tabular-nums font-medium text-slate-700">
-                      {returningPct}%
-                    </span>
-                  </div>
-                  <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-emerald-600"
-                      style={{ width: `${returningPct}%` }}
-                    />
+
+                  <div className="lg:col-span-3 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-slate-600">Active Share of Accounts</span>
+                      <span className="font-semibold tabular-nums text-slate-900">
+                        {activePct}% active
+                      </span>
+                    </div>
+                    <div className="h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                      <div className="h-full rounded-full bg-emerald-600" style={{ width: `${activePct}%` }} />
+                    </div>
+                    <div className="text-[11px] text-slate-500 tabular-nums">
+                      {curr.active_users ?? 0} engaged out of {curr.total_registered_users ?? 0} accounts
+                    </div>
                   </div>
                 </div>
               </div>
 
-              {/* Column 3: Accounts & Growth */}
-              <div className="p-5 flex flex-col justify-between gap-4">
-                <div>
-                  <div className="text-xs font-medium text-slate-500">
-                    Registered Learners
+              {/* 4. Full-Width KPI Card: Sessions, Time & Engagement Output */}
+              <div className="w-full bg-white border border-slate-200 border-l-4 border-l-emerald-500 rounded-2xl p-5 sm:p-6 shadow-sm">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+                  <div className="lg:col-span-4 flex items-start gap-4">
+                    <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0">
+                      <Clock className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                        Average Session Duration
+                      </div>
+                      <div className="mt-1 flex items-center gap-2.5 flex-wrap">
+                        <span className="text-3xl sm:text-4xl font-bold tracking-tight tabular-nums text-slate-900">
+                          {formatDuration(curr.average_session_duration_seconds)}
+                        </span>
+                        <DeltaNote value={growth.average_session_duration_seconds} />
+                      </div>
+                      <p className="text-xs text-slate-500 mt-1 tabular-nums">
+                        Total study time: {formatDuration(curr.total_learning_time_seconds)}
+                      </p>
+                    </div>
                   </div>
-                  <div className="mt-1.5 flex items-baseline gap-2.5 flex-wrap">
-                    <span className="text-3xl font-semibold tracking-tight tabular-nums text-slate-900">
-                      {curr.total_registered_users ?? 0}
-                    </span>
-                    <span className="text-xs font-medium text-emerald-700 tabular-nums">
-                      +{curr.new_registrations ?? 0} joined
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-500 mt-1 tabular-nums">
-                    {curr.inactive_users ?? 0} inactive in window · prev +{prev.new_registrations ?? 0}
-                  </p>
-                </div>
-                <div className="space-y-1.5 pt-3 border-t border-slate-100">
-                  <div className="flex items-center justify-between text-[11px] text-slate-500">
-                    <span>Active vs total base</span>
-                    <span className="tabular-nums font-medium text-slate-700">
-                      {activePct}% active
-                    </span>
-                  </div>
-                  <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-amber-500"
-                      style={{ width: `${activePct}%` }}
-                    />
-                  </div>
-                </div>
-              </div>
 
-              {/* Column 4: Sessions & Retention */}
-              <div className="p-5 flex flex-col justify-between gap-4">
-                <div>
-                  <div className="text-xs font-medium text-slate-500">
-                    Average Session
-                  </div>
-                  <div className="mt-1.5 flex items-baseline gap-2.5 flex-wrap">
-                    <span className="text-3xl font-semibold tracking-tight tabular-nums text-slate-900">
-                      {formatDuration(curr.average_session_duration_seconds)}
-                    </span>
-                    <DeltaNote value={growth.average_session_duration_seconds} />
-                  </div>
-                  <p className="text-xs text-slate-500 mt-1 tabular-nums">
-                    {curr.total_sessions ?? 0} sessions ({curr.sessions_per_user ?? 0} / learner)
-                  </p>
-                </div>
-                <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100 text-xs">
-                  <div>
-                    <div className="text-slate-400">Retention</div>
-                    <div className="font-semibold tabular-nums text-emerald-700">
-                      {retention.retention_rate ?? 0}%
+                  <div className="lg:col-span-8 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="rounded-xl bg-slate-50 p-3.5">
+                      <div className="text-[11px] font-medium text-slate-500">Total Sessions</div>
+                      <div className="text-xl sm:text-2xl font-bold tabular-nums text-slate-900 mt-1">
+                        {curr.total_sessions ?? 0}
+                      </div>
+                      <div className="text-[11px] text-slate-400 tabular-nums mt-0.5">
+                        {curr.sessions_per_user ?? 0} / active user
+                      </div>
                     </div>
-                  </div>
-                  <div>
-                    <div className="text-slate-400">Churn</div>
-                    <div className="font-semibold tabular-nums text-slate-700">
-                      {retention.churn_rate ?? 0}%
+                    <div className="rounded-xl bg-slate-50 p-3.5">
+                      <div className="text-[11px] font-medium text-slate-500">Lessons Done</div>
+                      <div className="text-xl sm:text-2xl font-bold tabular-nums text-slate-900 mt-1">
+                        {curr.lessons_completed ?? 0}
+                      </div>
+                      <div className="text-[11px] text-slate-400 tabular-nums mt-0.5">
+                        {curr.courses_accessed ?? 0} courses opened
+                      </div>
                     </div>
-                  </div>
-                  <div className="text-right">
-                    <div className="text-slate-400">Kept</div>
-                    <div className="font-semibold tabular-nums text-slate-900">
-                      {retention.retained_users ?? 0}/{retention.previous_active_users ?? 0}
+                    <div className="rounded-xl bg-slate-50 p-3.5">
+                      <div className="text-[11px] font-medium text-slate-500">Quiz Pass Rate</div>
+                      <div className="text-xl sm:text-2xl font-bold tabular-nums text-slate-900 mt-1">
+                        {curr.quiz_completion_rate ?? 0}%
+                      </div>
+                      <div className="text-[11px] text-slate-400 tabular-nums mt-0.5">
+                        {curr.quiz_completions ?? 0}/{curr.quiz_attempts ?? 0} attempts
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 p-3.5">
+                      <div className="text-[11px] font-medium text-slate-500">AI & Voice</div>
+                      <div className="text-xl sm:text-2xl font-bold tabular-nums text-slate-900 mt-1">
+                        {curr.ai_requests ?? 0} AI
+                      </div>
+                      <div className="text-[11px] text-slate-400 tabular-nums mt-0.5">
+                        {curr.voice_interactions ?? 0} voice ({curr.tts_usage ?? 0} TTS / {curr.stt_usage ?? 0} Mic)
+                      </div>
                     </div>
                   </div>
                 </div>
