@@ -42,7 +42,7 @@ export default function TopicsAndQuizzes({
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50">
-      <header className="bg-white border-b border-slate-200 px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
+      <header className="bg-white border-b border-slate-200 sticky top-0 z-20 px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={onBackHome}
@@ -61,7 +61,7 @@ export default function TopicsAndQuizzes({
         </div>
       </header>
 
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-10 space-y-12">
+      <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-12">
         <section>
           <div className="flex items-center gap-2 mb-5">
             <BookOpen className="w-5 h-5 text-emerald-600" />
@@ -70,7 +70,7 @@ export default function TopicsAndQuizzes({
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5">
             {topics.map((topic) => (
               <div
                 key={topic.id}
@@ -134,7 +134,7 @@ export default function TopicsAndQuizzes({
             </h2>
           </div>
 
-          <div className="space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {quizzes.map((quiz) => {
               const res = results[quiz.id];
               return (
@@ -202,6 +202,7 @@ export default function TopicsAndQuizzes({
       </main>
 
       <Footer
+        fullWidth
         language={language}
         onNavigate={
           onNavigate ||

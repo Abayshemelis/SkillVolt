@@ -6,6 +6,7 @@ export default function Footer({
   onNavigate,
   onStartLearning,
   contactInfo = null,
+  fullWidth = false,
 }) {
   const isAm = language === "am";
   const year = new Date().getFullYear();
@@ -23,7 +24,13 @@ export default function Footer({
 
   return (
     <footer className="bg-white border-t border-slate-200 mt-auto">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12">
+      <div
+        className={
+          fullWidth
+            ? "w-full px-4 sm:px-6 lg:px-8 py-12"
+            : "max-w-6xl mx-auto px-4 sm:px-6 py-12"
+        }
+      >
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 lg:gap-10">
           {/* Column 1 — SkillVolt */}
           <div className="space-y-3">
