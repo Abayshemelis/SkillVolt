@@ -8,6 +8,7 @@ from typing import Any, Dict, Optional
 import httpx
 
 from app.core.config import Settings, get_settings
+from app.services.ai_engine import extract_structured_ai_json
 from app.services.languages import get_language
 
 
@@ -320,34 +321,30 @@ async def analyze_tech_image(
 
 
 def _parse_json_or_wrap(raw_text: str, language: str, level: str) -> Dict[str, Any]:
-    cleaned = raw_text.strip()
-    if cleaned.startswith("```"):
-        cleaned = cleaned.strip("`")
-        if cleaned.startswith("json"):
-            cleaned = cleaned[4:].strip()
-    try:
-        data = json.loads(cleaned)
+    data = extract_structured_ai_json(raw_text)
+    if data and str(data.get("answer") or "").strip():
         return {
-            "answer": data.get("answer", raw_text),
+            "answer": str(data["answer"]).strip(),
             "language": language,
             "level": level,
-            "examples": data.get("visible_elements", []),
-            "steps": data.get("steps", []),
-            "suggested_follow_up": data.get("suggested_follow_up", []),
-        }
-    except json.JSONDecodeError:
-        return {
-            "answer": raw_text,
-            "language": language,
-            "level": level,
-            "examples": [],
-            "steps": [],
+            "examples": [str(x) for x in (data.get("visible_elements") or data.get("examples") or []) if str(x).strip()],
+            "steps": [str(x) for x in (data.get("steps") or []) if str(x).strip()],
             "suggested_follow_up": [
-                "Can you explain the error message in simpler terms?"
-                if language == "en"
-                else "በምስሉ ላይ ያለውን መልእክት በቀላሉ ታብራራልኛለህ?"
+                str(x) for x in (data.get("suggested_follow_up") or []) if str(x).strip()
             ],
         }
+    return {
+        "answer": raw_text.strip(),
+        "language": language,
+        "level": level,
+        "examples": [],
+        "steps": [],
+        "suggested_follow_up": [
+            "Can you explain the error message in simpler terms?"
+            if language == "en"
+            else "በምስሉ ላይ ያለውን መልእክት በቀላሉ ታብራራልኛለህ?"
+        ],
+    }
 
 
 def _fallback_image_response(

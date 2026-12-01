@@ -150,32 +150,145 @@ def _build_system_prompt(req: TeachingRequest) -> str:
     )
 
 
-def _parse_llm_json(raw_text: str, req: TeachingRequest, provider_mode: str) -> TeachingResponse:
-    cleaned = raw_text.strip()
-    if cleaned.startswith("```"):
-        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
-        cleaned = re.sub(r"\s*```$", "", cleaned)
+_KNOWN_AI_KEYS = (
+    "answer",
+    "analogy",
+    "examples",
+    "steps",
+    "warnings",
+    "suggested_follow_up",
+    "visible_elements",
+)
+
+
+def _decode_json_fragment(value: str) -> str:
+    """Decode common JSON string escapes tolerantly without failing on raw newlines."""
     try:
-        data = json.loads(cleaned)
+        return json.loads(f'"{value}"', strict=False)
+    except Exception:
+        return (
+            value.replace('\\"', '"')
+            .replace("\\n", "\n")
+            .replace("\\t", "\t")
+            .replace("\\\\", "\\")
+            .strip()
+        )
+
+
+def _recover_partial_ai_json(text: str) -> Optional[Dict[str, Any]]:
+    """Recover fields from malformed or truncated JSON output containing known SkillVolt keys."""
+    if not re.search(r'"answer"\s*:', text):
+        return None
+
+    recovered: Dict[str, Any] = {}
+    key_pattern = "|".join(re.escape(k) for k in _KNOWN_AI_KEYS)
+    key_matches = list(re.finditer(rf'"({key_pattern})"\s*:', text))
+    if not key_matches:
+        return None
+
+    for idx, match in enumerate(key_matches):
+        key = match.group(1)
+        start = match.end()
+        end = key_matches[idx + 1].start() if idx + 1 < len(key_matches) else len(text)
+        raw_val = text[start:end].strip()
+        raw_val = re.sub(r'(["\]]|null)\s*[},]+\s*$', r"\1", raw_val, flags=re.IGNORECASE).strip()
+        if not raw_val:
+            continue
+
+        if raw_val.startswith("["):
+            items = re.findall(r'"((?:\\.|[^"\\])*)"', raw_val, flags=re.DOTALL)
+            recovered[key] = [_decode_json_fragment(item) for item in items if item.strip()]
+        elif raw_val.lower().startswith("null"):
+            recovered[key] = None
+        elif raw_val.startswith('"'):
+            inner = raw_val[1:]
+            if inner.endswith('"'):
+                inner = inner[:-1]
+            else:
+                # Truncated closing quote/comma at end of object
+                inner = re.sub(r'"\s*,?\s*$', "", inner)
+            recovered[key] = _decode_json_fragment(inner)
+
+    if isinstance(recovered.get("answer"), str) and recovered["answer"].strip():
+        return recovered
+    return None
+
+
+def extract_structured_ai_json(raw_text: str, _depth: int = 0) -> Optional[Dict[str, Any]]:
+    """Extract a structured JSON dict from LLM/Addis output, even with wrappers or minor syntax errors."""
+    if not raw_text or _depth > 2:
+        return None
+    cleaned = raw_text.strip()
+
+    candidates: List[str] = []
+    # 1. Any fenced ```json ... ``` or ``` ... ``` blocks anywhere in response
+    for match in re.finditer(r"```(?:json)?\s*([\s\S]*?)```", cleaned, flags=re.IGNORECASE):
+        block = match.group(1).strip()
+        if block:
+            candidates.append(block)
+
+    # 2. Whole text and outermost {...} slice
+    candidates.append(cleaned)
+    first_brace = cleaned.find("{")
+    last_brace = cleaned.rfind("}")
+    if first_brace != -1 and last_brace > first_brace:
+        candidates.append(cleaned[first_brace : last_brace + 1])
+    elif first_brace != -1:
+        candidates.append(cleaned[first_brace:])
+
+    for candidate in candidates:
+        repaired = re.sub(r",(\s*[}\]])", r"\1", candidate)
+        for attempt in (candidate, repaired):
+            try:
+                parsed = json.loads(attempt, strict=False)
+                if isinstance(parsed, dict):
+                    inner_ans = parsed.get("answer")
+                    if (
+                        isinstance(inner_ans, str)
+                        and inner_ans.lstrip().startswith("{")
+                        and '"answer"' in inner_ans
+                    ):
+                        nested = extract_structured_ai_json(inner_ans, _depth + 1)
+                        if nested:
+                            return nested
+                    return parsed
+            except (json.JSONDecodeError, TypeError):
+                continue
+
+    # 3. Last resort for malformed/truncated JSON (e.g., cut off at token limit or unescaped quote)
+    for candidate in candidates:
+        recovered = _recover_partial_ai_json(candidate)
+        if recovered:
+            return recovered
+    return None
+
+
+def _parse_llm_json(raw_text: str, req: TeachingRequest, provider_mode: str) -> TeachingResponse:
+    data = extract_structured_ai_json(raw_text)
+    if data and str(data.get("answer") or "").strip():
+        analogy = data.get("analogy")
+        if isinstance(analogy, str) and analogy.strip().lower() in {"", "null", "none"}:
+            analogy = None
         return TeachingResponse(
-            answer=str(data.get("answer") or raw_text),
+            answer=str(data["answer"]).strip(),
             language=req.explanation_language,
             level=req.learning_level,
-            analogy=data.get("analogy"),
-            examples=[str(x) for x in (data.get("examples") or [])],
-            steps=[str(x) for x in (data.get("steps") or [])],
-            warnings=[str(x) for x in (data.get("warnings") or [])],
-            suggested_follow_up=[str(x) for x in (data.get("suggested_follow_up") or [])],
+            analogy=str(analogy).strip() if analogy is not None else None,
+            examples=[str(x) for x in (data.get("examples") or []) if str(x).strip()],
+            steps=[str(x) for x in (data.get("steps") or []) if str(x).strip()],
+            warnings=[str(x) for x in (data.get("warnings") or []) if str(x).strip()],
+            suggested_follow_up=[
+                str(x) for x in (data.get("suggested_follow_up") or []) if str(x).strip()
+            ] or _default_follow_ups(req.explanation_language),
             provider_mode=provider_mode,
         )
-    except (json.JSONDecodeError, TypeError):
-        return TeachingResponse(
-            answer=raw_text.strip(),
-            language=req.explanation_language,
-            level=req.learning_level,
-            suggested_follow_up=_default_follow_ups(req.explanation_language),
-            provider_mode=provider_mode,
-        )
+    return TeachingResponse(
+        answer=raw_text.strip(),
+        language=req.explanation_language,
+        level=req.learning_level,
+        suggested_follow_up=_default_follow_ups(req.explanation_language),
+        provider_mode=provider_mode,
+    )
 
 
 def _default_follow_ups(language: str) -> List[str]:
@@ -304,7 +417,7 @@ class AddisAIProvider(AIProvider):
             "system": _build_system_prompt(req),
             "generation_config": {
                 "temperature": 0.4,
-                "maxOutputTokens": 1400,
+                "maxOutputTokens": 1800,
             },
         }
         if history_payload:

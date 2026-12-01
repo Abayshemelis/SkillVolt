@@ -581,4 +581,42 @@ def test_tts_endpoint_cleans_markdown_before_synthesis(client: TestClient, monke
     assert "First point." in captured["text"]
 
 
+def test_amharic_llm_json_parsing_handles_wrappers_and_malformed_json():
+    from app.services.ai_engine import TeachingRequest, _parse_llm_json
+    from app.services.vision_service import _parse_json_or_wrap
+
+    req = TeachingRequest(message="IP address ምንድን ነው?", explanation_language="am")
+
+    # 1. Text preamble + code fence around JSON (common from Addis AI)
+    wrapped = (
+        "እነሆ መልሱ:\n```json\n"
+        '{"answer": "IP address የመሳሪያ መለያ ቁጥር ነው።", "analogy": "ልክ እንደ ቤት አድራሻ።", "steps": ["ደረጃ 1", ],}\n'
+        "```\nተጨማሪ ጥያቄ ካለ ይጠይቁ።"
+    )
+    parsed = _parse_llm_json(wrapped, req, "addis_ai")
+    assert not parsed.answer.lstrip().startswith("{")
+    assert parsed.answer == "IP address የመሳሪያ መለያ ቁጥር ነው።"
+    assert parsed.analogy == "ልክ እንደ ቤት አድራሻ።"
+    assert parsed.steps == ["ደረጃ 1"]
+
+    # 2. Unescaped inner quotes + truncated JSON without closing brace
+    malformed = (
+        '{\n  "answer": "ይህ "IP address" ማለት የኔትወርክ አድራሻ ነው።",\n'
+        '  "analogy": "ልክ እንደ ስልክ ቁጥር።",\n'
+        '  "examples": ["192.168.1.1"],'
+    )
+    parsed_bad = _parse_llm_json(malformed, req, "addis_ai")
+    assert not parsed_bad.answer.lstrip().startswith("{")
+    assert '"IP address"' in parsed_bad.answer
+    assert parsed_bad.analogy == "ልክ እንደ ስልክ ቁጥር።"
+    assert parsed_bad.examples == ["192.168.1.1"]
+
+    # 3. Double-nested JSON inside "answer" + vision wrapper
+    nested = '{"answer": "{\\"answer\\": \\"የስክሪንሾት ማብራሪያ።\\", \\"steps\\": [\\"ቀጥል\\"]}"}'
+    vision_parsed = _parse_json_or_wrap(nested, "am", "beginner")
+    assert vision_parsed["answer"] == "የስክሪንሾት ማብራሪያ።"
+    assert vision_parsed["steps"] == ["ቀጥል"]
+
+
+
 
