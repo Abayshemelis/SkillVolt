@@ -464,6 +464,7 @@ export default function LearningInterface({
   };
 
   const handleLogout = () => {
+    api.endSession();
     setToken(null);
     onUserChange(null);
     handleNewChat();

@@ -1,13 +1,14 @@
 """Learning topics, progress tracking, and quizzes endpoints (SRS 9.6)."""
 
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.api.v1.deps import get_current_user, get_optional_user
 from app.db.database import get_db
 from app.db.models import EducationalResource, LearningProgress, QuizAttempt, User
 from app.schemas import ProgressUpdateRequest, QuizAttemptRequest
+from app.services.analytics_service import record_event
 from app.services.knowledge_base import evaluate_quiz_attempt, get_quizzes, get_topics
 
 router = APIRouter(tags=["Learning & Assessment"])
@@ -47,6 +48,7 @@ def get_progress(current_user: User = Depends(get_current_user), db: Session = D
 @router.post("/progress")
 def update_progress(
     payload: ProgressUpdateRequest,
+    x_session_id: Optional[str] = Header(default=None, alias="X-Session-Id"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -67,6 +69,16 @@ def update_progress(
         db.add(record)
     else:
         record.completion_status = payload.completion_status
+    ev_type = "LessonCompleted" if payload.completion_status == "completed" else "LessonOpened"
+    record_event(
+        db,
+        event_type=ev_type,
+        feature_name="lessons",
+        user_id=current_user.id,
+        session_id=x_session_id,
+        metadata={"topic_id": payload.topic_id, "status": payload.completion_status},
+        commit=False,
+    )
     db.commit()
     return {"topic_id": record.topic_id, "completion_status": record.completion_status}
 
@@ -80,6 +92,7 @@ def list_quizzes():
 def submit_quiz_attempt(
     quiz_id: str,
     payload: QuizAttemptRequest,
+    x_session_id: Optional[str] = Header(default=None, alias="X-Session-Id"),
     current_user: Optional[User] = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
@@ -94,6 +107,26 @@ def submit_quiz_attempt(
         score=result["score"],
     )
     db.add(attempt)
+    uid = current_user.id if current_user else None
+    record_event(
+        db,
+        event_type="QuizAttempted",
+        feature_name="quizzes",
+        user_id=uid,
+        session_id=x_session_id,
+        metadata={"quiz_id": quiz_id, "correct": result["correct"], "score": result["score"]},
+        commit=False,
+    )
+    if result["correct"]:
+        record_event(
+            db,
+            event_type="QuizCompleted",
+            feature_name="quizzes",
+            user_id=uid,
+            session_id=x_session_id,
+            metadata={"quiz_id": quiz_id, "score": result["score"]},
+            commit=False,
+        )
     db.commit()
     return result
 

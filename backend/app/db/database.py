@@ -72,12 +72,14 @@ def init_db() -> None:
     """Create tables if they do not exist, then seed baseline data."""
     from app.db import models  # noqa: F401
     from app.db.seed import run_startup_seed
+    from app.services.analytics_service import sync_legacy_analytics_backfill
 
     Base.metadata.create_all(bind=engine)
     _sqlite_add_missing_columns()
     db = SessionLocal()
     try:
         run_startup_seed(db)
+        sync_legacy_analytics_backfill(db)
     finally:
         db.close()
 

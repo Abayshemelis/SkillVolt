@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import {
   Activity,
   ArrowLeft,
+  BarChart3,
   BookOpen,
   Globe,
   Loader2,
@@ -10,6 +11,7 @@ import {
   Users,
 } from "lucide-react";
 import { api } from "../services/api";
+import AnalyticsDashboard from "./AnalyticsDashboard";
 import ThemeToggle from "./ThemeToggle";
 
 export default function AdminPanel({
@@ -19,7 +21,7 @@ export default function AdminPanel({
   onToggleTheme,
 }) {
   const isAm = language === "am";
-  const [tab, setTab] = useState("monitoring");
+  const [tab, setTab] = useState("analytics");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [monitoring, setMonitoring] = useState(null);
@@ -100,6 +102,7 @@ export default function AdminPanel({
   };
 
   const tabs = [
+    { id: "analytics", label: isAm ? "ትንታኔ" : "Analytics", icon: BarChart3 },
     { id: "monitoring", label: isAm ? "ክትትል" : "Monitoring", icon: Activity },
     { id: "users", label: isAm ? "ተጠቃሚዎች" : "Users", icon: Users },
     { id: "languages", label: isAm ? "ቋንቋዎች" : "Languages", icon: Globe },
@@ -131,7 +134,7 @@ export default function AdminPanel({
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-6">
         <div className="flex flex-wrap gap-2">
           {tabs.map((t) => (
             <button
@@ -150,13 +153,15 @@ export default function AdminPanel({
           ))}
         </div>
 
-        {error && (
+        {error && tab !== "analytics" && (
           <div className="bg-rose-50 border border-rose-200 text-rose-800 text-sm rounded-xl px-4 py-3">
             {error}
           </div>
         )}
 
-        {loading ? (
+        {tab === "analytics" ? (
+          <AnalyticsDashboard isAm={isAm} />
+        ) : loading ? (
           <div className="flex items-center justify-center gap-2 py-16 text-slate-600">
             <Loader2 className="w-5 h-5 animate-spin text-emerald-600" />
             {isAm ? "በመጫን ላይ..." : "Loading admin data..."}

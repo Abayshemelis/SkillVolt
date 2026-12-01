@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "../services/api";
+import { api, getOrCreateSessionId, getToken } from "../services/api";
 import { prepareTextForSpeech } from "../utils/speechText";
 
 const LOCALE_MAP = {
@@ -221,6 +221,9 @@ export function useSpeech(languageCode) {
           }
           setTranscript(combined.trim());
           if (isFinal && combined.trim() && onFinalTranscript) {
+            api.trackEvent("SpeechToTextUsed", "speech_to_text", languageCode, {
+              provider: "browser",
+            });
             onFinalTranscript(combined.trim());
           }
         };
@@ -374,9 +377,14 @@ export function useSpeech(languageCode) {
     async (id, text, nativeBrowserFallback = null) => {
       try {
         setSpeakingId(id);
+        const headers = { "Content-Type": "application/json" };
+        const token = getToken();
+        const sessionId = getOrCreateSessionId();
+        if (token) headers.Authorization = `Bearer ${token}`;
+        if (sessionId) headers["X-Session-Id"] = sessionId;
         const res = await fetch("/api/v1/assistant/tts", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers,
           body: JSON.stringify({ text, language: languageCode }),
         });
         if (!res.ok) {
@@ -433,6 +441,9 @@ export function useSpeech(languageCode) {
         }
       };
       setSpeakingId(id);
+      api.trackEvent("TextToSpeechUsed", "text_to_speech", languageCode, {
+        provider: "browser",
+      });
       setTimeout(() => {
         window.speechSynthesis.resume?.();
         window.speechSynthesis.speak(utterance);

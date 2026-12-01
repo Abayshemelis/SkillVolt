@@ -42,6 +42,7 @@ class Settings(BaseSettings):
 
     # Environment: development | production
     environment: str = "development"
+    app_timezone: str = "Africa/Addis_Ababa"
 
     # Bootstrap admin account (optional). On startup, creates/promotes this user.
     admin_email: str = ""

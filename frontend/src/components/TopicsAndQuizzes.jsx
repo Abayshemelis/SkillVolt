@@ -19,6 +19,7 @@ export default function TopicsAndQuizzes({
   useEffect(() => {
     api.getTopics().then((res) => setTopics(res.topics || [])).catch(() => {});
     api.getQuizzes().then((res) => setQuizzes(res.quizzes || [])).catch(() => {});
+    api.trackEvent("CourseOpened", "courses", language);
   }, []);
 
   const handleSubmitQuiz = async (quizId) => {
@@ -103,12 +104,15 @@ export default function TopicsAndQuizzes({
 
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    api.trackEvent("LessonOpened", "lessons", language, {
+                      topic_id: topic.id,
+                    });
                     onAskTopicQuestion(
                       isAm ? topic.sample_question_am : topic.sample_question,
                       language
-                    )
-                  }
+                    );
+                  }}
                   className="mt-4 inline-flex items-center justify-center gap-1.5 text-sm font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 py-2 px-3.5 rounded-xl transition"
                 >
                   <MessageSquare className="w-4 h-4" />

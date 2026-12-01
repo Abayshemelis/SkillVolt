@@ -2,7 +2,7 @@
 
 import json
 from typing import Optional
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.api.v1.deps import get_optional_user
@@ -12,6 +12,7 @@ from app.db.database import get_db
 from app.db.models import Conversation, FeedbackRecord, Message, User
 from app.schemas import AIResponseSchema, ChatRequest, FeedbackRequest, TTSRequest
 from app.services.ai_engine import TeachingRequest, teaching_engine
+from app.services.analytics_service import record_event
 from app.services.speech_service import (
     get_speech_capabilities,
     server_asr_supports,
@@ -77,6 +78,7 @@ def _persist_turn(
 @router.post("/chat", response_model=AIResponseSchema, dependencies=[Depends(enforce_rate_limit)])
 async def submit_chat_question(
     payload: ChatRequest,
+    x_session_id: Optional[str] = Header(default=None, alias="X-Session-Id"),
     current_user: Optional[User] = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
@@ -101,6 +103,20 @@ async def submit_chat_question(
     conv_id, msg_id = _persist_turn(
         db, current_user, payload.conversation_id, payload.message, "text", data
     )
+    record_event(
+        db,
+        event_type="AITutorUsed",
+        feature_name="ai_tutor",
+        user_id=current_user.id if current_user else None,
+        session_id=x_session_id,
+        language_code=payload.explanation_language,
+        metadata={
+            "action": payload.action,
+            "input_type": "text",
+            "learning_level": payload.learning_level,
+            "technical_term_mode": payload.technical_term_mode,
+        },
+    )
     data["conversation_id"] = conv_id
     data["message_id"] = msg_id
     return AIResponseSchema(**data)
@@ -120,6 +136,7 @@ async def submit_voice_question(
     learning_level: str = Form(default="beginner"),
     technical_term_mode: str = Form(default="mixed"),
     conversation_id: Optional[str] = Form(default=None),
+    x_session_id: Optional[str] = Header(default=None, alias="X-Session-Id"),
     current_user: Optional[User] = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
@@ -173,6 +190,25 @@ async def submit_voice_question(
     conv_id, msg_id = _persist_turn(
         db, current_user, conversation_id, clean_transcript, "voice", data
     )
+    record_event(
+        db,
+        event_type="SpeechToTextUsed",
+        feature_name="speech_to_text",
+        user_id=current_user.id if current_user else None,
+        session_id=x_session_id,
+        language_code=explanation_language,
+        metadata={"asr_provider": asr_provider_used, "has_audio": bool(raw_audio)},
+        commit=False,
+    )
+    record_event(
+        db,
+        event_type="AITutorUsed",
+        feature_name="ai_tutor",
+        user_id=current_user.id if current_user else None,
+        session_id=x_session_id,
+        language_code=explanation_language,
+        metadata={"action": "explain", "input_type": "voice", "learning_level": learning_level},
+    )
     data["conversation_id"] = conv_id
     data["message_id"] = msg_id
     data["transcript"] = clean_transcript
@@ -188,6 +224,7 @@ async def submit_image_question(
     explanation_language: str = Form(default="en"),
     learning_level: str = Form(default="beginner"),
     conversation_id: Optional[str] = Form(default=None),
+    x_session_id: Optional[str] = Header(default=None, alias="X-Session-Id"),
     current_user: Optional[User] = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
@@ -204,6 +241,15 @@ async def submit_image_question(
     )
     user_label = question.strip() or f"[Uploaded screenshot: {image.filename or 'image'}]"
     conv_id, msg_id = _persist_turn(db, current_user, conversation_id, user_label, "image", data)
+    record_event(
+        db,
+        event_type="AITutorUsed",
+        feature_name="image_analysis",
+        user_id=current_user.id if current_user else None,
+        session_id=x_session_id,
+        language_code=explanation_language,
+        metadata={"action": "explain", "input_type": "image", "learning_level": learning_level},
+    )
     data["conversation_id"] = conv_id
     data["message_id"] = msg_id
     return AIResponseSchema(**data)
@@ -222,7 +268,21 @@ def submit_feedback(payload: FeedbackRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/tts", dependencies=[Depends(enforce_rate_limit)])
-async def text_to_speech(payload: TTSRequest):
+async def text_to_speech(
+    payload: TTSRequest,
+    x_session_id: Optional[str] = Header(default=None, alias="X-Session-Id"),
+    current_user: Optional[User] = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
     audio_bytes, media_type = await synthesize_speech(payload.text, payload.language)
+    record_event(
+        db,
+        event_type="TextToSpeechUsed",
+        feature_name="text_to_speech",
+        user_id=current_user.id if current_user else None,
+        session_id=x_session_id,
+        language_code=payload.language,
+        metadata={"provider": "server_tts"},
+    )
     return Response(content=audio_bytes, media_type=media_type)
 

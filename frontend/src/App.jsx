@@ -89,6 +89,23 @@ export default function App() {
     }
   }, []);
 
+  // Periodic session heartbeat while user is active on a visible tab
+  useEffect(() => {
+    if (!user) return undefined;
+    api.heartbeatSession(language);
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        api.heartbeatSession(language);
+      }
+    }, 60000);
+    return () => clearInterval(interval);
+  }, [user, language]);
+
+  const handleLanguageChange = (nextLang) => {
+    setLanguage(nextLang);
+    api.trackEvent("LanguageChanged", "language_selector", nextLang);
+  };
+
   const handleStartLearning = (question = "", langOverride = null) => {
     if (langOverride) {
       setLanguage(langOverride);
@@ -169,7 +186,7 @@ export default function App() {
     return (
       <LearningInterface
         language={language}
-        onLanguageChange={setLanguage}
+        onLanguageChange={handleLanguageChange}
         learningLevel={learningLevel}
         onLearningLevelChange={setLearningLevel}
         techTermMode={techTermMode}
@@ -194,7 +211,7 @@ export default function App() {
   return (
     <LandingPage
       language={language}
-      onLanguageChange={setLanguage}
+      onLanguageChange={handleLanguageChange}
       onStartLearning={handleStartLearning}
       onOpenTopics={() => setView("topics")}
       onOpenDashboard={() => setView("dashboard")}

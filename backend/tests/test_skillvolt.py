@@ -19,6 +19,7 @@ from app.core.security import rate_limiter  # noqa: E402
 from app.db.database import Base, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services.ai_engine import AIProvider, TeachingRequest, teaching_engine  # noqa: E402
+from app.services.analytics_service import _invalidate_cache  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -26,9 +27,11 @@ def clean_db_and_limits():
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     rate_limiter.reset()
+    _invalidate_cache()
     teaching_engine.primary = None
     yield
     rate_limiter.reset()
+    _invalidate_cache()
     teaching_engine.primary = None
 
 
@@ -737,3 +740,446 @@ def test_ethiopic_romanization_only_for_local_mms_fallback():
 
 
 
+
+
+def test_analytics_rbac_authorization(client: TestClient):
+    from app.core.security import hash_password
+    from app.db.database import SessionLocal
+    from app.db.models import User, UserPreference
+
+    endpoints = [
+        "/api/v1/admin/analytics/overview",
+        "/api/v1/admin/analytics/users",
+        "/api/v1/admin/analytics/activity",
+        "/api/v1/admin/analytics/export",
+    ]
+    for url in endpoints:
+        assert client.get(url).status_code == 401
+
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={"email": "learner_rbac@skillvolt.et", "password": "securepassword123"},
+    )
+    assert reg.status_code == 201
+    learner_headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+    me = client.get("/api/v1/users/me", headers=learner_headers)
+    assert me.status_code == 200
+    for url in endpoints + [f"/api/v1/admin/analytics/users/{me.json()['id']}"]:
+        assert client.get(url, headers=learner_headers).status_code == 403
+
+    db = SessionLocal()
+    admin = User(
+        email="admin_rbac@skillvolt.et",
+        password_hash=hash_password("adminpassword123"),
+        role="admin",
+        is_active=True,
+    )
+    db.add(admin)
+    db.flush()
+    db.add(UserPreference(user_id=admin.id))
+    db.commit()
+    db.close()
+
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin_rbac@skillvolt.et", "password": "adminpassword123"},
+    )
+    admin_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    for url in endpoints:
+        assert client.get(url, headers=admin_headers).status_code == 200
+
+
+def test_analytics_session_deduplication_inactivity_and_logout(client: TestClient):
+    from datetime import datetime, timedelta, timezone
+    from app.db.database import SessionLocal
+    from app.db.models import UserSession
+
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={"email": "sessions_user@skillvolt.et", "password": "securepassword123"},
+    )
+    assert reg.status_code == 201
+    token = reg.json()["access_token"]
+    me = client.get("/api/v1/users/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.status_code == 200
+    user_id = me.json()["id"]
+    shared_sid = "multi-tab-session-001"
+    headers = {"Authorization": f"Bearer {token}", "X-Session-Id": shared_sid}
+
+    hb1 = client.post(
+        "/api/v1/analytics/session/heartbeat",
+        headers=headers,
+        json={"session_id": shared_sid, "language_code": "am"},
+    )
+    assert hb1.status_code == 200
+    assert hb1.json()["session_id"] == shared_sid
+
+    ev1 = client.post(
+        "/api/v1/analytics/events",
+        headers=headers,
+        json={"event_type": "CourseOpened", "feature_name": "topics", "language_code": "am"},
+    )
+    assert ev1.status_code == 201
+    assert ev1.json()["session_id"] == shared_sid
+
+    # Simulate 2 minutes elapsed while active -> reuses same session row across tabs
+    db = SessionLocal()
+    sess = db.query(UserSession).filter(UserSession.id == shared_sid).first()
+    assert sess is not None
+    now_utc = datetime.now(timezone.utc)
+    sess.started_at = now_utc - timedelta(seconds=120)
+    sess.last_active_at = now_utc - timedelta(seconds=60)
+    db.commit()
+    db.close()
+
+    hb2 = client.post(
+        "/api/v1/analytics/session/heartbeat",
+        headers=headers,
+        json={"session_id": shared_sid, "language_code": "am"},
+    )
+    assert hb2.status_code == 200
+    assert hb2.json()["session_id"] == shared_sid
+    assert hb2.json()["duration_seconds"] >= 115
+
+    db = SessionLocal()
+    assert db.query(UserSession).filter(UserSession.user_id == user_id, UserSession.id == shared_sid).count() == 1
+    # Simulate > 30 min idle gap -> closes old session at last_active_at and starts a new one
+    sess = db.query(UserSession).filter(UserSession.id == shared_sid).first()
+    sess.started_at = now_utc - timedelta(minutes=60)
+    sess.last_active_at = now_utc - timedelta(minutes=40)
+    db.commit()
+    db.close()
+
+    hb3 = client.post(
+        "/api/v1/analytics/session/heartbeat",
+        headers=headers,
+        json={"session_id": shared_sid, "language_code": "en"},
+    )
+    assert hb3.status_code == 200
+    new_sid = hb3.json()["session_id"]
+    assert new_sid != shared_sid
+
+    db = SessionLocal()
+    old_sess = db.query(UserSession).filter(UserSession.id == shared_sid).first()
+    assert old_sess.is_active is False
+    assert old_sess.ended_at is not None
+    assert 1190 <= old_sess.duration_seconds <= 1210
+    db.close()
+
+    logout = client.post(
+        "/api/v1/auth/logout",
+        headers={"Authorization": f"Bearer {token}", "X-Session-Id": new_sid},
+    )
+    assert logout.status_code == 200
+
+    db = SessionLocal()
+    closed_new = db.query(UserSession).filter(UserSession.id == new_sid).first()
+    assert closed_new.is_active is False
+    assert closed_new.ended_at is not None
+    db.close()
+
+
+def test_analytics_metrics_cohorts_features_languages_and_privacy(client: TestClient):
+    from datetime import datetime, timedelta, timezone
+    from app.core.security import hash_password
+    from app.db.database import SessionLocal
+    from app.db.models import AnalyticsEvent, User, UserPreference, UserSession
+    from app.services.analytics_service import _get_app_tz, _invalidate_cache
+
+    now_utc = datetime.now(timezone.utc)
+    db = SessionLocal()
+
+    admin = User(
+        email="analytics_admin@skillvolt.et",
+        password_hash=hash_password("adminpassword123"),
+        role="admin",
+        is_active=True,
+        created_at=now_utc,
+    )
+    returning_user = User(
+        email="returning@skillvolt.et",
+        password_hash=hash_password("securepassword123"),
+        role="learner",
+        is_active=True,
+        created_at=now_utc - timedelta(days=40),
+    )
+    week_user = User(
+        email="week_only@skillvolt.et",
+        password_hash=hash_password("securepassword123"),
+        role="learner",
+        is_active=True,
+        created_at=now_utc - timedelta(days=4),
+    )
+    month_user = User(
+        email="month_only@skillvolt.et",
+        password_hash=hash_password("securepassword123"),
+        role="learner",
+        is_active=True,
+        created_at=now_utc - timedelta(days=20),
+    )
+    year_user = User(
+        email="year_only@skillvolt.et",
+        password_hash=hash_password("securepassword123"),
+        role="learner",
+        is_active=True,
+        created_at=now_utc - timedelta(days=90),
+    )
+    inactive_user = User(
+        email="inactive@skillvolt.et",
+        password_hash=hash_password("securepassword123"),
+        role="learner",
+        is_active=True,
+        created_at=now_utc - timedelta(days=50),
+    )
+    noise_user = User(
+        email="refresh_noise@skillvolt.et",
+        password_hash=hash_password("securepassword123"),
+        role="learner",
+        is_active=True,
+        created_at=now_utc - timedelta(days=50),
+    )
+
+    all_users = [admin, returning_user, week_user, month_user, year_user, inactive_user, noise_user]
+    db.add_all(all_users)
+    db.flush()
+
+    prefs = [
+        (admin.id, "en"),
+        (returning_user.id, "am"),
+        (week_user.id, "om"),
+        (month_user.id, "ti"),
+        (year_user.id, "sid"),
+        (inactive_user.id, "en"),
+        (noise_user.id, "en"),
+    ]
+    for uid, code in prefs:
+        db.add(UserPreference(user_id=uid, language_code=code))
+
+    # Returning user had meaningful activity in the previous weekly window (10 days ago)
+    prev_session = UserSession(
+        user_id=returning_user.id,
+        started_at=now_utc - timedelta(days=10, minutes=10),
+        last_active_at=now_utc - timedelta(days=10),
+        ended_at=now_utc - timedelta(days=10),
+        duration_seconds=600,
+        is_active=False,
+        language_code="am",
+    )
+    db.add(prev_session)
+    db.flush()
+
+    seeded_events = [
+        AnalyticsEvent(
+            user_id=returning_user.id,
+            session_id=prev_session.id,
+            event_type="AITutorUsed",
+            feature_name="chat",
+            language_code="am",
+            created_at=now_utc - timedelta(days=10),
+        ),
+        AnalyticsEvent(
+            user_id=week_user.id,
+            event_type="CourseOpened",
+            feature_name="topics",
+            language_code="om",
+            created_at=now_utc - timedelta(days=4),
+        ),
+        AnalyticsEvent(
+            user_id=month_user.id,
+            event_type="AITutorUsed",
+            feature_name="chat",
+            language_code="ti",
+            created_at=now_utc - timedelta(days=20),
+        ),
+        AnalyticsEvent(
+            user_id=year_user.id,
+            event_type="LessonOpened",
+            feature_name="topics",
+            language_code="sid",
+            created_at=now_utc - timedelta(days=90),
+        ),
+        # Non-meaningful event should never count towards DAU/WAU/MAU/YAU
+        AnalyticsEvent(
+            user_id=noise_user.id,
+            event_type="LearningSessionStarted",
+            feature_name="session",
+            language_code="en",
+            created_at=now_utc,
+        ),
+    ]
+    db.add_all(seeded_events)
+    db.commit()
+    returning_id = returning_user.id
+    db.close()
+    _invalidate_cache()
+
+    # Admin logs in -> active today (#1)
+    admin_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "analytics_admin@skillvolt.et", "password": "adminpassword123"},
+    )
+    assert admin_login.status_code == 200
+    admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+
+    # Returning learner logs in -> active today (#2) and executes real platform actions
+    ret_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "returning@skillvolt.et", "password": "securepassword123"},
+    )
+    assert ret_login.status_code == 200
+    ret_sid = "returning-live-session"
+    ret_headers = {
+        "Authorization": f"Bearer {ret_login.json()['access_token']}",
+        "X-Session-Id": ret_sid,
+    }
+
+    assert client.post(
+        "/api/v1/assistant/chat",
+        headers=ret_headers,
+        json={
+            "message": "Private learner question about passwords",
+            "explanation_language": "am",
+            "learning_level": "beginner",
+            "technical_term_mode": "mixed",
+        },
+    ).status_code == 200
+
+    assert client.post(
+        "/api/v1/assistant/voice",
+        headers=ret_headers,
+        data={
+            "transcript": "Explain phishing simply",
+            "explanation_language": "ti",
+            "learning_level": "beginner",
+            "technical_term_mode": "mixed",
+        },
+    ).status_code == 200
+
+    # Client-side events with sensitive metadata that MUST be sanitized
+    assert client.post(
+        "/api/v1/analytics/events",
+        headers=ret_headers,
+        json={
+            "event_type": "TextToSpeechUsed",
+            "feature_name": "voice_tts",
+            "language_code": "sid",
+            "metadata": {"topic": "networking", "password": "MUST_NOT_APPEAR", "content": "SECRET_PROMPT"},
+        },
+    ).status_code == 201
+
+    assert client.put(
+        "/api/v1/users/preferences",
+        headers=ret_headers,
+        json={"language_code": "om", "learning_level": "intermediate", "technical_term_mode": "mixed"},
+    ).status_code == 200
+
+    quizzes = client.get("/api/v1/quizzes").json()["quizzes"]
+    quiz_id = quizzes[0]["id"]
+    assert client.post(
+        f"/api/v1/quizzes/{quiz_id}/attempts",
+        headers=ret_headers,
+        json={"submitted_answer": "To identify a device and route data to the right destination"},
+    ).status_code == 200
+    assert client.post(
+        f"/api/v1/quizzes/{quiz_id}/attempts",
+        headers=ret_headers,
+        json={"submitted_answer": "Wrong answer"},
+    ).status_code == 200
+    assert client.post(
+        "/api/v1/progress",
+        headers=ret_headers,
+        json={"topic_id": "computer-fundamentals", "completion_status": "completed"},
+    ).status_code == 200
+
+    # Weekly overview check
+    weekly = client.get("/api/v1/admin/analytics/overview", params={"period": "weekly"}, headers=admin_headers)
+    assert weekly.status_code == 200
+    data = weekly.json()
+    assert data["timezone"] == "Africa/Addis_Ababa"
+    assert data["active_user_summary"] == {"dau": 2, "wau": 3, "mau": 4, "yau": 5}
+    assert data["current"]["total_registered_users"] == 7
+    assert data["current"]["active_users"] == 3
+    assert data["current"]["inactive_users"] == 4
+    assert data["current"]["returning_users"] >= 1
+    assert data["retention"]["previous_active_users"] == 1
+    assert data["retention"]["retained_users"] == 1
+    assert data["retention"]["retention_rate"] == 100.0
+    assert data["retention"]["churn_rate"] == 0.0
+    assert data["current"]["ai_requests"] >= 2
+    assert data["current"]["quiz_attempts"] == 2
+    assert data["current"]["quiz_completions"] == 1
+    assert data["current"]["quiz_completion_rate"] == 50.0
+    assert data["current"]["lessons_completed"] == 1
+    assert data["current"]["tts_usage"] >= 1
+    assert data["current"]["stt_usage"] >= 1
+    assert data["current"]["voice_interactions"] >= 2
+    assert len(data["trends"]) == 8
+
+    lang_dist = {item["code"]: item for item in data["language_distribution"]}
+    for required_lang in ("en", "am", "om", "ti", "sid"):
+        assert required_lang in lang_dist
+        assert lang_dist[required_lang]["event_count"] >= 1 or lang_dist[required_lang]["preference_count"] >= 1
+        assert lang_dist["am"]["event_count"] >= 1
+        assert lang_dist["ti"]["event_count"] >= 1
+        assert lang_dist["sid"]["event_count"] >= 1
+        assert lang_dist["om"]["event_count"] >= 1
+
+    # Daily, monthly, yearly, and custom periods
+    for p in ("daily", "monthly", "yearly"):
+        r = client.get("/api/v1/admin/analytics/overview", params={"period": p}, headers=admin_headers)
+        assert r.status_code == 200
+        assert r.json()["period"] == p
+
+    today_str = now_utc.astimezone(_get_app_tz()).strftime("%Y-%m-%d")
+    custom = client.get(
+        "/api/v1/admin/analytics/overview",
+        params={"period": "custom", "start_date": today_str, "end_date": today_str},
+        headers=admin_headers,
+    )
+    assert custom.status_code == 200
+    assert custom.json()["period"] == "custom"
+    assert custom.json()["current"]["active_users"] == 2
+    assert client.get(
+        "/api/v1/admin/analytics/overview", params={"period": "custom"}, headers=admin_headers
+    ).status_code == 400
+
+    # User-level analytics + privacy guarantees
+    users_res = client.get(
+        "/api/v1/admin/analytics/users", params={"search": "returning"}, headers=admin_headers
+    )
+    assert users_res.status_code == 200
+    assert users_res.json()["total"] == 1
+    row = users_res.json()["users"][0]
+    assert row["user_id"] == returning_id
+    assert row["quiz_attempts"] == 2
+    assert row["quiz_completions"] == 1
+    assert row["lessons_completed"] == 1
+    assert row["ai_feature_usage"] >= 2
+    assert row["preferred_language"] == "om"
+
+    detail_res = client.get(f"/api/v1/admin/analytics/users/{returning_id}", headers=admin_headers)
+    assert detail_res.status_code == 200
+    detail_text = detail_res.text
+    for forbidden in ("MUST_NOT_APPEAR", "SECRET_PROMPT", "Private learner question", "password_hash", "access_token"):
+        assert forbidden not in detail_text
+    assert "networking" in detail_text
+
+    # Paginated activity timeline with filter
+    act_res = client.get(
+        "/api/v1/admin/analytics/activity",
+        params={"page": 1, "page_size": 1, "event_type": "QuizAttempted", "period": "daily"},
+        headers=admin_headers,
+    )
+    assert act_res.status_code == 200
+    assert act_res.json()["total"] == 2
+    assert len(act_res.json()["items"]) == 1
+    assert act_res.json()["items"][0]["event_type"] == "QuizAttempted"
+
+    # CSV Export
+    csv_res = client.get(
+        "/api/v1/admin/analytics/export", params={"period": "weekly"}, headers=admin_headers
+    )
+    assert csv_res.status_code == 200
+    assert "text/csv" in csv_res.headers["content-type"]
+    assert "skillvolt-analytics-weekly.csv" in csv_res.headers["content-disposition"]
+    assert "DAU" in csv_res.text and "returning@skillvolt.et" in csv_res.text
