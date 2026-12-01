@@ -152,6 +152,8 @@ export default function App() {
         onBackHome={() => setView("landing")}
         theme={theme}
         onToggleTheme={toggleTheme}
+        user={user}
+        onUserChange={setUser}
       />
     );
   }
