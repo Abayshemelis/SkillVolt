@@ -1785,3 +1785,129 @@ def test_database_migration_preserves_legacy_records_and_avoids_email_merging():
         mig_engine.dispose()
         if mig_db_path.exists():
             mig_db_path.unlink()
+
+
+def test_admin_contact_inbox_and_feedback_review_workflow(client: TestClient):
+    learner_headers, learner_user = _create_google_session_headers(
+        "feedback_learner@gmail.com",
+        role="learner",
+        google_sub="sub-feedback-learner",
+        full_name="Hanna Tadesse",
+    )
+    admin_headers, _admin_user = _create_google_session_headers(
+        "inbox_admin@gmail.com",
+        role="admin",
+        google_sub="sub-inbox-admin",
+        full_name="SkillVolt Admin",
+    )
+
+    # 1. Public visitor contact message (no account) + signed-in learner contact message (linked account)
+    pub_msg = client.post(
+        "/api/v1/contact",
+        json={
+            "full_name": "Guest Visitor",
+            "email": "guest@example.com",
+            "subject": "Question about Amharic voice",
+            "message": "How do I enable Amharic read-aloud on mobile?",
+            "website": "",
+        },
+    )
+    assert pub_msg.status_code == 201
+    pub_id = pub_msg.json()["id"]
+
+    signed_msg = client.post(
+        "/api/v1/contact",
+        headers=learner_headers,
+        json={
+            "full_name": "Hanna Tadesse",
+            "email": "feedback_learner@gmail.com",
+            "subject": "Quiz score sync help",
+            "message": "Can I retake networking quizzes multiple times?",
+            "website": "",
+        },
+    )
+    assert signed_msg.status_code == 201
+    signed_id = signed_msg.json()["id"]
+
+    # Non-admins cannot read/update contact inbox or feedback
+    assert client.get("/api/v1/admin/feedback").status_code == 401
+    assert client.get("/api/v1/admin/feedback", headers=learner_headers).status_code == 403
+    assert client.patch(
+        f"/api/v1/admin/contact-messages/{pub_id}",
+        headers=learner_headers,
+        json={"status": "resolved"},
+    ).status_code == 403
+
+    # Admin sees both contact messages + linked user info on the signed-in submission
+    inbox = client.get("/api/v1/admin/contact-messages", headers=admin_headers)
+    assert inbox.status_code == 200
+    inbox_data = inbox.json()
+    assert inbox_data["counts"]["total"] == 2
+    assert inbox_data["counts"]["new"] == 2
+    by_id = {item["id"]: item for item in inbox_data["messages"]}
+    assert by_id[pub_id]["account"] is None
+    assert by_id[signed_id]["account"]["email"] == "feedback_learner@gmail.com"
+    assert by_id[signed_id]["account"]["full_name"] == "Hanna Tadesse"
+
+    # Admin marks messages read / resolved cleanly
+    assert client.patch(
+        f"/api/v1/admin/contact-messages/{signed_id}",
+        headers=admin_headers,
+        json={"status": "resolved"},
+    ).status_code == 200
+    resolved_only = client.get(
+        "/api/v1/admin/contact-messages",
+        headers=admin_headers,
+        params={"status": "resolved"},
+    ).json()
+    assert len(resolved_only["messages"]) == 1
+    assert resolved_only["messages"][0]["id"] == signed_id
+    assert resolved_only["counts"]["resolved"] == 1
+
+    # 2. Learner asks AI Tutor, submits thumbs rating, then adds optional written note
+    chat = client.post(
+        "/api/v1/assistant/chat",
+        headers=learner_headers,
+        json={"message": "What is an IP address?", "explanation_language": "en"},
+    )
+    assert chat.status_code == 200
+    msg_id = chat.json()["message_id"]
+
+    r1 = client.post(
+        "/api/v1/assistant/feedback",
+        headers=learner_headers,
+        json={"message_id": msg_id, "rating": "helpful"},
+    )
+    assert r1.status_code == 201
+    r2 = client.post(
+        "/api/v1/assistant/feedback",
+        headers=learner_headers,
+        json={"message_id": msg_id, "rating": "helpful", "comment": "Very clear house analogy!"},
+    )
+    assert r2.status_code == 201
+    # Same feedback row updated with note rather than duplicated
+    assert r2.json()["id"] == r1.json()["id"]
+
+    # Admin inspects feedback with learner identity, note, and AI answer context, then accepts it
+    fb_res = client.get("/api/v1/admin/feedback", headers=admin_headers)
+    assert fb_res.status_code == 200
+    fb_data = fb_res.json()
+    assert fb_data["counts"]["total"] == 1
+    assert fb_data["counts"]["helpful"] == 1
+    assert fb_data["counts"]["new"] == 1
+    item = fb_data["feedback"][0]
+    assert item["learner"]["id"] == learner_user.id
+    assert item["learner"]["full_name"] == "Hanna Tadesse"
+    assert item["comment"] == "Very clear house analogy!"
+    assert "IP address" in item["answer_preview"]
+
+    reviewed = client.patch(
+        f"/api/v1/admin/feedback/{item['id']}",
+        headers=admin_headers,
+        json={"status": "reviewed"},
+    )
+    assert reviewed.status_code == 200
+    assert reviewed.json()["status"] == "reviewed"
+    fb_after = client.get("/api/v1/admin/feedback", headers=admin_headers).json()
+    assert fb_after["counts"]["reviewed"] == 1
+    assert fb_after["counts"]["new"] == 0

@@ -4,15 +4,21 @@ import {
   ArrowLeft,
   BarChart3,
   BookOpen,
+  CheckCircle2,
   ChevronRight,
   ExternalLink,
   Globe,
   Loader2,
   Lock,
   LogOut,
+  Mail,
   Menu,
+  MessageSquare,
   Plus,
+  RefreshCw,
   Shield,
+  ThumbsDown,
+  ThumbsUp,
   Users,
   X,
   Zap,
@@ -59,6 +65,13 @@ export default function AdminPanel({
   const [users, setUsers] = useState([]);
   const [languages, setLanguages] = useState([]);
   const [resources, setResources] = useState([]);
+  const [contactMessages, setContactMessages] = useState([]);
+  const [contactCounts, setContactCounts] = useState({ total: 0, new: 0, read: 0, resolved: 0 });
+  const [contactFilter, setContactFilter] = useState("all");
+  const [feedbackItems, setFeedbackItems] = useState([]);
+  const [feedbackCounts, setFeedbackCounts] = useState({ total: 0, helpful: 0, not_helpful: 0, new: 0, reviewed: 0 });
+  const [feedbackFilter, setFeedbackFilter] = useState("all");
+  const [busyItemId, setBusyItemId] = useState(null);
   const [newResource, setNewResource] = useState({
     topic_id: "computer-fundamentals",
     title: "",
@@ -83,16 +96,22 @@ export default function AdminPanel({
     setLoading(true);
     setError("");
     try {
-      const [mon, userRes, langRes, resourceRes] = await Promise.all([
+      const [mon, userRes, langRes, resourceRes, msgRes, fbRes] = await Promise.all([
         api.adminMonitoring(),
         api.adminUsers(),
         api.adminLanguages(),
         api.adminResources(),
+        api.adminContactMessages(),
+        api.adminFeedback(),
       ]);
       setMonitoring(mon);
       setUsers(userRes.users || []);
       setLanguages(langRes.languages || []);
       setResources(resourceRes.resources || []);
+      setContactMessages(msgRes.messages || []);
+      setContactCounts(msgRes.counts || { total: 0, new: 0, read: 0, resolved: 0 });
+      setFeedbackItems(fbRes.feedback || []);
+      setFeedbackCounts(fbRes.counts || { total: 0, helpful: 0, not_helpful: 0, new: 0, reviewed: 0 });
     } catch (err) {
       setError(err.message || "Could not load workspace data");
     } finally {
@@ -157,8 +176,59 @@ export default function AdminPanel({
     }
   };
 
+  const updateContactStatus = async (messageId, nextStatus) => {
+    setBusyItemId(messageId);
+    try {
+      await api.adminUpdateContactMessage(messageId, nextStatus);
+      const msgRes = await api.adminContactMessages();
+      setContactMessages(msgRes.messages || []);
+      setContactCounts(msgRes.counts || { total: 0, new: 0, read: 0, resolved: 0 });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusyItemId(null);
+    }
+  };
+
+  const updateFeedbackStatus = async (feedbackId, nextStatus) => {
+    setBusyItemId(feedbackId);
+    try {
+      await api.adminUpdateFeedback(feedbackId, nextStatus);
+      const fbRes = await api.adminFeedback();
+      setFeedbackItems(fbRes.feedback || []);
+      setFeedbackCounts(fbRes.counts || { total: 0, helpful: 0, not_helpful: 0, new: 0, reviewed: 0 });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusyItemId(null);
+    }
+  };
+
+  const filteredContactMessages = contactMessages.filter((m) =>
+    contactFilter === "all" ? true : m.status === contactFilter
+  );
+
+  const filteredFeedbackItems = feedbackItems.filter((f) => {
+    if (feedbackFilter === "new") return f.status === "new";
+    if (feedbackFilter === "helpful") return f.rating === "helpful";
+    if (feedbackFilter === "not_helpful") return f.rating === "not_helpful";
+    return true;
+  });
+
   const tabs = [
     { id: "analytics", label: isAm ? "ትንታኔ" : "Analytics", icon: BarChart3 },
+    {
+      id: "inbox",
+      label: isAm ? "መልዕክቶች" : "Contact Inbox",
+      count: contactCounts.new || contactCounts.total || null,
+      icon: Mail,
+    },
+    {
+      id: "feedback",
+      label: isAm ? "ግብረመልስ" : "Feedback",
+      count: feedbackCounts.new || feedbackCounts.total || null,
+      icon: ThumbsUp,
+    },
     {
       id: "users",
       label: isAm ? "ተጠቃሚዎች" : "Accounts",
@@ -583,6 +653,322 @@ export default function AdminPanel({
           </div>
         ) : (
           <>
+            {tab === "inbox" && (
+              <section className="space-y-4">
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <h2 className="font-semibold text-slate-900 text-base">
+                      {isAm ? "የእውቂያ መልዕክቶች ሳጥን" : "Team Contact Inbox"}
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {isAm
+                        ? "ከያግኙን ገጽ የተላኩ የተጠቃሚ ጥያቄዎች እና መረጃዎች።"
+                        : "Incoming inquiries from the Contact Us page with sender details and linked accounts."}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {[
+                      { id: "all", label: isAm ? "ሁሉም" : `All (${contactCounts.total})` },
+                      { id: "new", label: isAm ? "አዲስ" : `New (${contactCounts.new})` },
+                      { id: "read", label: isAm ? "የተነበበ" : `Read (${contactCounts.read})` },
+                      { id: "resolved", label: isAm ? "የተፈታ" : `Resolved (${contactCounts.resolved})` },
+                    ].map((chip) => (
+                      <button
+                        key={chip.id}
+                        type="button"
+                        onClick={() => setContactFilter(chip.id)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition ${
+                          contactFilter === chip.id
+                            ? "bg-emerald-600 text-white border-emerald-600"
+                            : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                        }`}
+                      >
+                        {chip.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={loadAll}
+                      className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 transition"
+                      title={isAm ? "አድስ" : "Refresh"}
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+                    </button>
+                  </div>
+                </div>
+
+                {filteredContactMessages.length === 0 ? (
+                  <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-sm text-slate-500">
+                    {isAm ? "ምንም መልዕክት የለም።" : "No contact messages in this filter yet."}
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {filteredContactMessages.map((msg) => (
+                      <article
+                        key={msg.id}
+                        className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="font-semibold text-slate-900 text-sm sm:text-base break-words">
+                                {msg.subject}
+                              </h3>
+                              <span
+                                className={`text-[11px] font-semibold px-2 py-0.5 rounded-full uppercase tracking-wider ${
+                                  msg.status === "new"
+                                    ? "bg-indigo-50 text-indigo-700 border border-indigo-200"
+                                    : msg.status === "read"
+                                      ? "bg-amber-50 text-amber-800 border border-amber-200"
+                                      : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                }`}
+                              >
+                                {msg.status}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                              <span className="font-medium text-slate-800">{msg.full_name}</span>
+                              <span>·</span>
+                              <a
+                                href={`mailto:${msg.email}`}
+                                className="text-indigo-600 hover:underline break-all"
+                              >
+                                {msg.email}
+                              </a>
+                              <span>·</span>
+                              <span>{new Date(msg.created_at).toLocaleString()}</span>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {msg.account ? (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-medium text-emerald-800">
+                                {msg.account.picture_url && (
+                                  <img
+                                    src={msg.account.picture_url}
+                                    alt=""
+                                    referrerPolicy="no-referrer"
+                                    className="w-4 h-4 rounded-full object-cover"
+                                  />
+                                )}
+                                <span>Signed-in: {msg.account.email}</span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-slate-100 text-[11px] font-medium text-slate-600">
+                                Public visitor
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <p className="text-sm text-slate-700 whitespace-pre-wrap break-words bg-slate-50 rounded-xl p-3.5 border border-slate-100">
+                          {msg.message}
+                        </p>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <a
+                            href={`mailto:${msg.email}?subject=${encodeURIComponent(`Re: ${msg.subject}`)}`}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition"
+                          >
+                            <Mail className="w-3.5 h-3.5" />
+                            <span>{isAm ? "በኢሜይል መልስ" : "Reply via Email"}</span>
+                          </a>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            {msg.status !== "read" && (
+                              <button
+                                type="button"
+                                disabled={busyItemId === msg.id}
+                                onClick={() => updateContactStatus(msg.id, "read")}
+                                className="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 transition disabled:opacity-50"
+                              >
+                                Mark Read
+                              </button>
+                            )}
+                            {msg.status !== "resolved" ? (
+                              <button
+                                type="button"
+                                disabled={busyItemId === msg.id}
+                                onClick={() => updateContactStatus(msg.id, "resolved")}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-xs font-medium text-emerald-700 transition disabled:opacity-50"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>Mark Resolved</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={busyItemId === msg.id}
+                                onClick={() => updateContactStatus(msg.id, "new")}
+                                className="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-600 transition disabled:opacity-50"
+                              >
+                                Reopen
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {tab === "feedback" && (
+              <section className="space-y-4">
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <h2 className="font-semibold text-slate-900 text-base">
+                      {isAm ? "የተማሪዎች ግብረመልስ" : "Learner AI Tutor Feedback"}
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {isAm
+                        ? "ተማሪዎች በAI መልሶች ላይ የሰጡት ደረጃ እና አስተያየት።"
+                        : "Accept and review helpful / not helpful ratings and optional notes from learners."}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {[
+                      { id: "all", label: `All (${feedbackCounts.total})` },
+                      { id: "new", label: `Unreviewed (${feedbackCounts.new})` },
+                      { id: "helpful", label: `Helpful (${feedbackCounts.helpful})` },
+                      { id: "not_helpful", label: `Needs Work (${feedbackCounts.not_helpful})` },
+                    ].map((chip) => (
+                      <button
+                        key={chip.id}
+                        type="button"
+                        onClick={() => setFeedbackFilter(chip.id)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition ${
+                          feedbackFilter === chip.id
+                            ? "bg-emerald-600 text-white border-emerald-600"
+                            : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                        }`}
+                      >
+                        {chip.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={loadAll}
+                      className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 transition"
+                      title={isAm ? "አድስ" : "Refresh"}
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+                    </button>
+                  </div>
+                </div>
+
+                {filteredFeedbackItems.length === 0 ? (
+                  <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-sm text-slate-500">
+                    {isAm ? "ምንም ግብረመልስ የለም።" : "No learner feedback recorded for this filter yet."}
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {filteredFeedbackItems.map((fb) => (
+                      <article
+                        key={fb.id}
+                        className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${
+                                fb.rating === "helpful"
+                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                  : "bg-rose-50 text-rose-700 border-rose-200"
+                              }`}
+                            >
+                              {fb.rating === "helpful" ? (
+                                <ThumbsUp className="w-3.5 h-3.5" />
+                              ) : (
+                                <ThumbsDown className="w-3.5 h-3.5" />
+                              )}
+                              <span>{fb.rating === "helpful" ? "Helpful" : "Not helpful"}</span>
+                            </span>
+
+                            <span
+                              className={`text-[11px] font-semibold px-2 py-0.5 rounded-full uppercase tracking-wider ${
+                                fb.status === "reviewed"
+                                  ? "bg-slate-100 text-slate-600"
+                                  : "bg-indigo-50 text-indigo-700 border border-indigo-200"
+                              }`}
+                            >
+                              {fb.status}
+                            </span>
+
+                            <span className="text-xs text-slate-500">
+                              {new Date(fb.created_at).toLocaleString()}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-2 text-xs text-slate-600">
+                            {fb.learner ? (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 text-slate-800 font-medium">
+                                {fb.learner.picture_url && (
+                                  <img
+                                    src={fb.learner.picture_url}
+                                    alt=""
+                                    referrerPolicy="no-referrer"
+                                    className="w-4 h-4 rounded-full object-cover"
+                                  />
+                                )}
+                                <span>{fb.learner.full_name || fb.learner.email}</span>
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">Learner ID unknown</span>
+                            )}
+                          </div>
+                        </div>
+
+                        {fb.comment && (
+                          <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 text-sm text-slate-800 flex items-start gap-2">
+                            <MessageSquare className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                            <p className="break-words">{fb.comment}</p>
+                          </div>
+                        )}
+
+                        {(fb.conversation_title || fb.answer_preview) && (
+                          <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 text-xs text-slate-600 space-y-1">
+                            {fb.conversation_title && (
+                              <div className="font-semibold text-slate-800">
+                                Topic: {fb.conversation_title}
+                              </div>
+                            )}
+                            {fb.answer_preview && (
+                              <p className="break-words leading-relaxed">{fb.answer_preview}</p>
+                            )}
+                          </div>
+                        )}
+
+                        <div className="flex justify-end">
+                          {fb.status !== "reviewed" ? (
+                            <button
+                              type="button"
+                              disabled={busyItemId === fb.id}
+                              onClick={() => updateFeedbackStatus(fb.id, "reviewed")}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition disabled:opacity-50"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>{isAm ? "ተቀብያለሁ" : "Accept & Mark Reviewed"}</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={busyItemId === fb.id}
+                              onClick={() => updateFeedbackStatus(fb.id, "new")}
+                              className="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-600 transition disabled:opacity-50"
+                            >
+                              Reopen
+                            </button>
+                          )}
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
             {tab === "users" && (
               <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
                 <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">

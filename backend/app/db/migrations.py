@@ -7,6 +7,7 @@ from sqlalchemy import Engine, inspect, text
 
 
 MIGRATION_001_GOOGLE_AUTH = "001_google_auth_users_and_sessions"
+MIGRATION_002_FEEDBACK_USER_AND_STATUS = "002_feedback_user_and_status"
 
 
 def _migration_applied(engine: Engine, version: str) -> bool:
@@ -143,6 +144,30 @@ def _postgres_migrate_users_for_google_auth(engine: Engine) -> None:
         )
 
 
+def _migrate_feedback_records(engine: Engine) -> None:
+    """Add nullable user_id and review status to feedback_records without losing existing feedback."""
+    inspector = inspect(engine)
+    if "feedback_records" not in inspector.get_table_names():
+        return
+    cols = {c["name"] for c in inspector.get_columns("feedback_records")}
+    dialect = engine.dialect.name
+    with engine.begin() as conn:
+        if "user_id" not in cols:
+            conn.execute(text("ALTER TABLE feedback_records ADD COLUMN user_id VARCHAR(36)"))
+        if "status" not in cols:
+            if dialect == "postgresql":
+                conn.execute(
+                    text("ALTER TABLE feedback_records ADD COLUMN status VARCHAR(20) NOT NULL DEFAULT 'new'")
+                )
+            else:
+                conn.execute(
+                    text("ALTER TABLE feedback_records ADD COLUMN status VARCHAR(20) DEFAULT 'new' NOT NULL")
+                )
+        conn.execute(
+            text("CREATE INDEX IF NOT EXISTS ix_feedback_records_user_id ON feedback_records (user_id)")
+        )
+
+
 def run_migrations(engine: Engine) -> None:
     """Apply pending schema migrations idempotently without dropping existing learning records."""
     from app.db import models  # noqa: F401
@@ -159,4 +184,8 @@ def run_migrations(engine: Engine) -> None:
             elif dialect == "postgresql":
                 _postgres_migrate_users_for_google_auth(engine)
         _record_migration(engine, MIGRATION_001_GOOGLE_AUTH)
+
+    if not _migration_applied(engine, MIGRATION_002_FEEDBACK_USER_AND_STATUS):
+        _migrate_feedback_records(engine)
+        _record_migration(engine, MIGRATION_002_FEEDBACK_USER_AND_STATUS)
 

@@ -261,13 +261,35 @@ async def submit_image_question(
 @router.post("/feedback", status_code=status.HTTP_201_CREATED)
 def submit_feedback(
     payload: FeedbackRequest,
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    comment = payload.comment.strip() if payload.comment else None
+    existing = None
+    if payload.message_id:
+        existing = (
+            db.query(FeedbackRecord)
+            .filter(
+                FeedbackRecord.user_id == current_user.id,
+                FeedbackRecord.message_id == payload.message_id,
+            )
+            .order_by(FeedbackRecord.created_at.desc())
+            .first()
+        )
+    if existing is not None:
+        existing.rating = payload.rating
+        if comment:
+            existing.comment = comment
+        existing.status = "new"
+        db.commit()
+        return {"status": "recorded", "id": existing.id}
+
     record = FeedbackRecord(
+        user_id=current_user.id,
         message_id=payload.message_id,
         rating=payload.rating,
-        comment=payload.comment,
+        comment=comment or None,
+        status="new",
     )
     db.add(record)
     db.commit()

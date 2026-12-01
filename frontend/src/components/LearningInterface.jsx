@@ -69,6 +69,8 @@ export default function LearningInterface({
   const [selectedImage, setSelectedImage] = useState(null);
   const [imagePreview, setImagePreview] = useState("");
   const [feedbackSent, setFeedbackSent] = useState({});
+  const [feedbackComments, setFeedbackComments] = useState({});
+  const [feedbackCommentDone, setFeedbackCommentDone] = useState({});
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [copiedMsgId, setCopiedMsgId] = useState(null);
   const [sharedMsgId, setSharedMsgId] = useState(null);
@@ -449,10 +451,13 @@ export default function LearningInterface({
     }
   };
 
-  const handleFeedback = async (messageId, rating) => {
+  const handleFeedback = async (messageId, rating, comment = null) => {
     try {
-      await api.submitFeedback({ message_id: messageId, rating });
+      await api.submitFeedback({ message_id: messageId, rating, comment });
       setFeedbackSent((prev) => ({ ...prev, [messageId]: rating }));
+      if (comment && comment.trim()) {
+        setFeedbackCommentDone((prev) => ({ ...prev, [messageId]: true }));
+      }
     } catch {
       // Non-blocking feedback
     }
@@ -1216,6 +1221,52 @@ export default function LearningInterface({
                       </button>
                     </div>
                   </div>
+
+                  {feedbackSent[msg.id] && !feedbackCommentDone[msg.id] && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const note = (feedbackComments[msg.id] || "").trim();
+                        if (!note) return;
+                        handleFeedback(msg.id, feedbackSent[msg.id], note);
+                      }}
+                      className="mt-2 pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2"
+                    >
+                      <input
+                        type="text"
+                        maxLength={500}
+                        value={feedbackComments[msg.id] || ""}
+                        onChange={(e) =>
+                          setFeedbackComments((prev) => ({
+                            ...prev,
+                            [msg.id]: e.target.value,
+                          }))
+                        }
+                        placeholder={
+                          isAm
+                            ? "ተጨማሪ አስተያየት ካለዎት ይጻፉ (አማራጭ)..."
+                            : "Add optional note for the SkillVolt team..."
+                        }
+                        className="flex-1 min-w-[160px] rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!(feedbackComments[msg.id] || "").trim()}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-medium transition"
+                      >
+                        {isAm ? "ላክ" : "Send note"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFeedbackCommentDone((prev) => ({ ...prev, [msg.id]: true }))
+                        }
+                        className="px-2 py-1 text-xs text-slate-400 hover:text-slate-600"
+                      >
+                        {isAm ? "ዝጋ" : "Skip"}
+                      </button>
+                    </form>
+                  )}
 
                   {/* Suggested Follow-up Questions */}
                   {msg.suggestedFollowUp?.length > 0 && (

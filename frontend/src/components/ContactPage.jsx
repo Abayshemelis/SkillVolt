@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -30,7 +30,7 @@ export default function ContactPage({
   const isAm = language === "am";
 
   const [form, setForm] = useState({
-    full_name: "",
+    full_name: user?.full_name || "",
     email: user?.email || "",
     subject: "",
     message: "",
@@ -40,6 +40,15 @@ export default function ContactPage({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [submittedRecord, setSubmittedRecord] = useState(null);
+
+  useEffect(() => {
+    if (!user) return;
+    setForm((prev) => ({
+      ...prev,
+      full_name: prev.full_name || user.full_name || "",
+      email: prev.email || user.email || "",
+    }));
+  }, [user]);
 
   const email = contactInfo?.email || null;
   const phone = contactInfo?.phone || null;

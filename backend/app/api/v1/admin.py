@@ -1,9 +1,9 @@
 """Administration endpoints (FR-54 to FR-57)."""
 
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -49,6 +49,10 @@ class ResourceUpdateRequest(BaseModel):
     verified: Optional[bool] = None
     is_active: Optional[bool] = None
     topic_id: Optional[str] = Field(default=None, min_length=1, max_length=100)
+
+
+class FeedbackStatusUpdateRequest(BaseModel):
+    status: Literal["new", "reviewed"]
 
 
 @router.get("/users")
@@ -215,6 +219,117 @@ def delete_resource(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resource not found.")
     db.delete(resource)
     db.commit()
+
+
+@router.get("/feedback")
+def list_learner_feedback(
+    rating_filter: Optional[Literal["helpful", "not_helpful"]] = Query(default=None, alias="rating"),
+    status_filter: Optional[Literal["new", "reviewed"]] = Query(default=None, alias="status"),
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Admin-only view of learner feedback ratings, optional comments, and linked AI answers."""
+    base_query = db.query(FeedbackRecord)
+    total_count = base_query.count()
+    helpful_count = base_query.filter(FeedbackRecord.rating == "helpful").count()
+    not_helpful_count = base_query.filter(FeedbackRecord.rating == "not_helpful").count()
+    new_count = base_query.filter(FeedbackRecord.status == "new").count()
+    reviewed_count = base_query.filter(FeedbackRecord.status == "reviewed").count()
+
+    query = base_query
+    if rating_filter:
+        query = query.filter(FeedbackRecord.rating == rating_filter)
+    if status_filter:
+        query = query.filter(FeedbackRecord.status == status_filter)
+    rows = query.order_by(FeedbackRecord.created_at.desc()).limit(200).all()
+
+    msg_ids = {r.message_id for r in rows if r.message_id}
+    msgs_by_id = (
+        {m.id: m for m in db.query(Message).filter(Message.id.in_(msg_ids)).all()}
+        if msg_ids
+        else {}
+    )
+
+    conv_ids = {m.conversation_id for m in msgs_by_id.values()}
+    convs_by_id = (
+        {c.id: c for c in db.query(Conversation).filter(Conversation.id.in_(conv_ids)).all()}
+        if conv_ids
+        else {}
+    )
+
+    user_ids = {r.user_id for r in rows if r.user_id} | {
+        c.user_id for c in convs_by_id.values() if c.user_id
+    }
+    users_by_id = (
+        {u.id: u for u in db.query(User).filter(User.id.in_(user_ids)).all()}
+        if user_ids
+        else {}
+    )
+
+    items = []
+    for r in rows:
+        ai_msg = msgs_by_id.get(r.message_id) if r.message_id else None
+        conv = convs_by_id.get(ai_msg.conversation_id) if ai_msg else None
+        resolved_uid = r.user_id or (conv.user_id if conv else None)
+        learner = users_by_id.get(resolved_uid) if resolved_uid else None
+        answer_preview = None
+        if ai_msg and ai_msg.content:
+            answer_preview = (
+                ai_msg.content[:220] + "..." if len(ai_msg.content) > 220 else ai_msg.content
+            )
+        items.append(
+            {
+                "id": r.id,
+                "user_id": resolved_uid,
+                "message_id": r.message_id,
+                "rating": r.rating,
+                "comment": r.comment,
+                "status": r.status or "new",
+                "created_at": r.created_at.isoformat(),
+                "learner": (
+                    {
+                        "id": learner.id,
+                        "email": learner.email,
+                        "full_name": learner.full_name,
+                        "picture_url": learner.picture_url,
+                    }
+                    if learner
+                    else None
+                ),
+                "conversation_title": conv.title if conv else None,
+                "answer_preview": answer_preview,
+            }
+        )
+
+    return {
+        "counts": {
+            "total": total_count,
+            "helpful": helpful_count,
+            "not_helpful": not_helpful_count,
+            "new": new_count,
+            "reviewed": reviewed_count,
+        },
+        "feedback": items,
+    }
+
+
+@router.patch("/feedback/{feedback_id}")
+def update_feedback_status(
+    feedback_id: str,
+    payload: FeedbackStatusUpdateRequest,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Mark learner feedback as reviewed or reopen as new."""
+    record = db.query(FeedbackRecord).filter(FeedbackRecord.id == feedback_id).first()
+    if record is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Feedback record not found.",
+        )
+    record.status = payload.status
+    db.commit()
+    return {"id": record.id, "status": record.status}
 
 
 @router.get("/monitoring")

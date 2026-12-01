@@ -3,9 +3,10 @@
 import hashlib
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Dict, List, Optional
+from typing import Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.api.v1.deps import get_optional_user, require_admin
@@ -126,30 +127,89 @@ def submit_contact_message(
     )
 
 
+class ContactStatusUpdateRequest(BaseModel):
+    status: Literal["new", "read", "resolved"]
+
+
 @router.get("/admin/contact-messages")
 def list_contact_messages(
+    status_filter: Optional[Literal["new", "read", "resolved"]] = Query(default=None, alias="status"),
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    """Admin-only view of persisted contact form messages."""
-    rows = (
-        db.query(ContactMessage)
-        .order_by(ContactMessage.created_at.desc())
-        .limit(100)
-        .all()
+    """Admin-only inbox of persisted contact form messages with optional linked user details."""
+    base_query = db.query(ContactMessage)
+    total_count = base_query.count()
+    new_count = base_query.filter(ContactMessage.status == "new").count()
+    read_count = base_query.filter(ContactMessage.status == "read").count()
+    resolved_count = base_query.filter(ContactMessage.status == "resolved").count()
+
+    query = base_query
+    if status_filter:
+        query = query.filter(ContactMessage.status == status_filter)
+    rows = query.order_by(ContactMessage.created_at.desc()).limit(200).all()
+
+    user_ids = {r.user_id for r in rows if r.user_id}
+    users_by_id = (
+        {
+            u.id: u
+            for u in db.query(User).filter(User.id.in_(user_ids)).all()
+        }
+        if user_ids
+        else {}
     )
+
     return {
+        "counts": {
+            "total": total_count,
+            "new": new_count,
+            "read": read_count,
+            "resolved": resolved_count,
+        },
         "messages": [
             {
                 "id": r.id,
+                "user_id": r.user_id,
                 "full_name": r.full_name,
                 "email": r.email,
                 "subject": r.subject,
                 "message": r.message,
                 "status": r.status,
                 "created_at": r.created_at.isoformat(),
+                "account": (
+                    {
+                        "id": users_by_id[r.user_id].id,
+                        "email": users_by_id[r.user_id].email,
+                        "full_name": users_by_id[r.user_id].full_name,
+                        "picture_url": users_by_id[r.user_id].picture_url,
+                    }
+                    if r.user_id and r.user_id in users_by_id
+                    else None
+                ),
             }
             for r in rows
-        ]
+        ],
+    }
+
+
+@router.patch("/admin/contact-messages/{message_id}")
+def update_contact_message_status(
+    message_id: str,
+    payload: ContactStatusUpdateRequest,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Allow team administrators to mark incoming contact inquiries as new, read, or resolved."""
+    record = db.query(ContactMessage).filter(ContactMessage.id == message_id).first()
+    if record is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Contact message not found.",
+        )
+    record.status = payload.status
+    db.commit()
+    return {
+        "id": record.id,
+        "status": record.status,
     }
 

@@ -201,6 +201,27 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
+  adminContactMessages: (status = "") => {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+    return request(`/admin/contact-messages${qs}`);
+  },
+  adminUpdateContactMessage: (messageId, status) =>
+    request(`/admin/contact-messages/${encodeURIComponent(messageId)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }),
+  adminFeedback: ({ rating = "", status = "" } = {}) => {
+    const params = new URLSearchParams();
+    if (rating) params.set("rating", rating);
+    if (status) params.set("status", status);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return request(`/admin/feedback${qs}`);
+  },
+  adminUpdateFeedback: (feedbackId, status) =>
+    request(`/admin/feedback/${encodeURIComponent(feedbackId)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }),
   trackEvent: (eventType, featureName, languageCode = null, metadata = null) =>
     request("/analytics/events", {
       method: "POST",
