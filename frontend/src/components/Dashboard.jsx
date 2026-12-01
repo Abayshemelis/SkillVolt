@@ -1,17 +1,54 @@
 import React, { useEffect, useState } from "react";
 import {
   ArrowLeft,
+  ArrowRight,
   BookOpen,
+  Check,
   CheckCircle2,
-  History,
-  Lightbulb,
+  Compass,
   Loader2,
   MessageSquare,
+  RefreshCw,
   Sparkles,
-  Trophy,
+  Zap,
 } from "lucide-react";
 import { api } from "../services/api";
 import ThemeToggle from "./ThemeToggle";
+
+function formatFriendlyDate(isoStr) {
+  if (!isoStr) return "";
+  try {
+    const date = new Date(isoStr);
+    const now = new Date();
+    const sameDay =
+      date.getFullYear() === now.getFullYear() &&
+      date.getMonth() === now.getMonth() &&
+      date.getDate() === now.getDate();
+    if (sameDay) {
+      return `Today, ${date.toLocaleTimeString(undefined, {
+        hour: "2-digit",
+        minute: "2-digit",
+      })}`;
+    }
+    return date.toLocaleDateString(undefined, {
+      month: "short",
+      day: "numeric",
+      year: date.getFullYear() !== now.getFullYear() ? "numeric" : undefined,
+    });
+  } catch {
+    return isoStr;
+  }
+}
+
+function formatLearnerName(email = "") {
+  const local = String(email).split("@")[0] || "";
+  if (!local) return "";
+  return local
+    .split(/[._-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
 
 export default function Dashboard({
   language,
@@ -26,218 +63,421 @@ export default function Dashboard({
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [markingId, setMarkingId] = useState(null);
 
-  useEffect(() => {
+  const loadDashboard = () => {
     setLoading(true);
-    api
+    setError("");
+    return api
       .getDashboard()
       .then(setData)
-      .catch((err) => setError(err.message || "Failed to load dashboard"))
+      .catch((err) => setError(err.message || "Could not load your learning progress."))
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    loadDashboard();
   }, []);
 
   const markComplete = async (topicId) => {
+    if (markingId) return;
+    setMarkingId(topicId);
     try {
       await api.updateProgress(topicId, "completed");
       const refreshed = await api.getDashboard();
       setData(refreshed);
     } catch (err) {
-      setError(err.message);
+      setError(err.message || "Could not update topic progress.");
+    } finally {
+      setMarkingId(null);
     }
   };
 
+  const learnerName = formatLearnerName(data?.user?.email);
+  const stats = data?.stats || {};
+  const completedTopics = Number(stats.completed_topics || 0);
+  const trackedTopics = Number(stats.tracked_topics || 0);
+  const recommendations = data?.recommendations || [];
+  const totalKnownPool = Math.max(1, completedTopics + recommendations.length);
+  const masteryPct = Math.min(100, Math.round((completedTopics / totalKnownPool) * 100));
+
+  const quizResults = data?.quiz_results || [];
+  const passedQuizzes = quizResults.filter((q) => q.correct).length;
+
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="bg-white border-b border-slate-200 px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={onBackHome}
-          className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 hover:text-emerald-700 shrink-0"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          {isAm ? "ወደ ዋናው ገጽ" : "Back to Home"}
-        </button>
-        <span className="font-bold text-slate-900 text-sm sm:text-base truncate">
-          {isAm ? "የመማር ዳሽቦርድ" : "Learning Dashboard"}
-        </span>
-        <div className="flex items-center gap-2 shrink-0">
-          {onToggleTheme && (
-            <ThemeToggle theme={theme} onToggle={onToggleTheme} />
-          )}
-          <button
-            type="button"
-            onClick={onOpenLearn}
-            className="text-sm font-semibold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-lg"
-          >
-            {isAm ? "ተማር" : "Learn"}
-          </button>
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      {/* Clean Sticky Header */}
+      <header className="bg-white border-b border-slate-200 sticky top-0 z-20">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={onBackHome}
+              aria-label={isAm ? "ወደ ዋናው ገጽ" : "Back to Home"}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span className="hidden sm:inline">{isAm ? "መነሻ" : "Home"}</span>
+            </button>
+            <span className="text-slate-300 hidden sm:inline">/</span>
+            <div className="inline-flex items-center gap-2 min-w-0">
+              <span className="w-7 h-7 rounded-lg bg-emerald-600 text-white inline-flex items-center justify-center shrink-0">
+                <Zap className="w-3.5 h-3.5" />
+              </span>
+              <span className="font-semibold text-slate-900 text-sm sm:text-base truncate">
+                {isAm ? "የመማር ዳሽቦርድ" : "My Learning"}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={loadDashboard}
+              title={isAm ? "አድስ" : "Refresh"}
+              aria-label="Refresh dashboard"
+              className="p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+            </button>
+            {onToggleTheme && <ThemeToggle theme={theme} onToggle={onToggleTheme} />}
+            <button
+              type="button"
+              onClick={onOpenTopics}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs sm:text-sm font-medium text-slate-700 transition"
+            >
+              <BookOpen className="w-4 h-4 text-indigo-600" />
+              <span>{isAm ? "ርዕሶች" : "Topics"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenLearn()}
+              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 px-3 sm:px-3.5 py-2 rounded-xl transition"
+            >
+              <MessageSquare className="w-4 h-4" />
+              <span>{isAm ? "ተማር" : "Ask Tutor"}</span>
+            </button>
+          </div>
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-8">
-        {loading && (
-          <div className="flex items-center justify-center gap-2 text-slate-600 py-16">
-            <Loader2 className="w-5 h-5 animate-spin text-emerald-600" />
-            {isAm ? "በመጫን ላይ..." : "Loading your progress..."}
+      <main className="max-w-6xl mx-auto px-3 sm:px-6 py-6 sm:py-8">
+        {loading && !data ? (
+          <div className="bg-white border border-slate-200 rounded-2xl flex items-center justify-center gap-2 text-sm text-slate-600 py-20">
+            <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
+            <span>{isAm ? "የመማር ሂደትዎን በመጫን ላይ..." : "Loading your learning space..."}</span>
           </div>
-        )}
-
-        {error && (
-          <div className="bg-rose-50 border border-rose-200 text-rose-800 text-sm rounded-xl px-4 py-3">
-            {error}
+        ) : error && !data ? (
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 max-w-lg mx-auto text-center space-y-4">
+            <div className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3">
+              {error}
+            </div>
+            <p className="text-sm text-slate-600">
+              {isAm
+                ? "የግል የመማር ታሪክዎን ለማየት በSkillVolt መለያዎ ይግቡ።"
+                : "Sign in through the SkillVolt Tutor to view your saved progress, quiz scores, and conversations."}
+            </p>
+            <div className="flex flex-wrap justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => onOpenLearn()}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition"
+              >
+                {isAm ? "ወደ መማሪያ ሂድ" : "Open SkillVolt Tutor"}
+              </button>
+              <button
+                type="button"
+                onClick={onBackHome}
+                className="px-4 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-medium transition"
+              >
+                {isAm ? "ወደ ዋናው ገጽ" : "Back Home"}
+              </button>
+            </div>
           </div>
-        )}
-
-        {data && (
-          <>
-            <section className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              {[
-                {
-                  label: isAm ? "የተጠናቀቁ ርዕሶች" : "Completed topics",
-                  value: data.stats.completed_topics,
-                  icon: Trophy,
-                },
-                {
-                  label: isAm ? "ውይይቶች" : "Conversations",
-                  value: data.stats.conversation_count,
-                  icon: MessageSquare,
-                },
-                {
-                  label: isAm ? "የፈተና ሙከራዎች" : "Quiz attempts",
-                  value: data.stats.quiz_attempts,
-                  icon: CheckCircle2,
-                },
-                {
-                  label: isAm ? "የተከታተሉ ርዕሶች" : "Tracked topics",
-                  value: data.stats.tracked_topics,
-                  icon: BookOpen,
-                },
-              ].map((stat) => (
-                <div
-                  key={stat.label}
-                  className="bg-white border border-slate-200 rounded-2xl p-4"
-                >
-                  <stat.icon className="w-4 h-4 text-emerald-600 mb-2" />
-                  <div className="text-2xl font-bold text-slate-900">{stat.value}</div>
-                  <div className="text-xs text-slate-500 mt-1">{stat.label}</div>
-                </div>
-              ))}
-            </section>
-
-            <section>
-              <div className="flex items-center gap-2 mb-4">
-                <Lightbulb className="w-5 h-5 text-amber-600" />
-                <h2 className="text-lg font-bold text-slate-900">
-                  {isAm ? "የሚመከሩ ርዕሶች" : "Recommended Topics"}
-                </h2>
-              </div>
-              {data.recommendations.length === 0 ? (
-                <p className="text-sm text-slate-600 bg-white border border-slate-200 rounded-2xl p-4">
-                  {isAm
-                    ? "ሁሉንም ርዕሶች አጠናቀዋል! ጥያቄዎችን መጠየቅዎን ይቀጥሉ።"
-                    : "You have completed the tracked topics. Keep asking follow-up questions!"}
-                </p>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {data.recommendations.map((rec) => (
-                    <div
-                      key={rec.topic_id}
-                      className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col gap-3"
-                    >
-                      <div>
-                        <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
-                          {rec.category}
-                        </span>
-                        <h3 className="mt-2 font-bold text-slate-900">{rec.title}</h3>
-                        <p className="text-xs text-slate-500 mt-1">{rec.reason}</p>
-                      </div>
-                      <div className="flex flex-wrap gap-2 mt-auto">
-                        <button
-                          type="button"
-                          onClick={() => onOpenLearn(rec.sample_question)}
-                          className="text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 rounded-lg"
-                        >
-                          {isAm ? "ስለዚህ ጠይቅ" : "Ask about this"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => markComplete(rec.topic_id)}
-                          className="text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg"
-                        >
-                          {isAm ? "እንደተጠናቀቀ ምልክት" : "Mark complete"}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+        ) : (
+          data && (
+            /* Single Calm Window Frame — borderless inner rows separated by subtle hairlines */
+            <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden divide-y divide-slate-100">
+              {error && (
+                <div className="px-5 sm:px-7 py-3 bg-rose-50 text-rose-800 text-xs sm:text-sm">
+                  {error}
                 </div>
               )}
-            </section>
 
-            <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div>
-                <div className="flex items-center gap-2 mb-4">
-                  <History className="w-5 h-5 text-slate-600" />
-                  <h2 className="text-lg font-bold text-slate-900">
-                    {isAm ? "የቅርብ ጊዜ ውይይቶች" : "Recent Conversations"}
-                  </h2>
+              {/* Welcome & Progress Summary Row */}
+              <section className="px-5 sm:px-7 py-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+                <div className="space-y-1.5 min-w-0">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-indigo-600">
+                    {isAm ? "የግል የመማር ማዕከል" : "Personal Study Space"}
+                  </div>
+                  <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 truncate">
+                    {isAm
+                      ? `እንኳን ደህና መጡ${learnerName ? `፣ ${learnerName}` : ""}`
+                      : `Welcome back${learnerName ? `, ${learnerName}` : ""}`}
+                  </h1>
+                  <p className="text-xs sm:text-sm text-slate-500">
+                    {isAm
+                      ? "ውይይቶችዎን ይቀጥሉ፣ የሚቀጥሉትን ርዕሶች ይመልከቱ እና ውጤትዎን ይከታተሉ።"
+                      : "Pick up where you left off, explore next steps, and track steady progress."}
+                  </p>
                 </div>
-                <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100">
-                  {data.recent_conversations.length === 0 ? (
-                    <p className="text-sm text-slate-500 p-4">
-                      {isAm ? "ገና ውይይት የለም።" : "No conversations yet."}
-                    </p>
-                  ) : (
-                    data.recent_conversations.map((c) => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() => onResumeConversation?.(c.id)}
-                        className="w-full text-left px-4 py-3 hover:bg-slate-50 transition"
-                      >
-                        <div className="text-sm font-medium text-slate-900 truncate">
-                          {c.title}
-                        </div>
-                        <div className="text-xs text-slate-500 mt-0.5">
-                          {new Date(c.created_at).toLocaleString()}
-                        </div>
-                      </button>
-                    ))
-                  )}
-                </div>
-              </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-4">
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="w-5 h-5 text-emerald-600" />
-                    <h2 className="text-lg font-bold text-slate-900">
-                      {isAm ? "የፈተና ውጤቶች" : "Quiz Results"}
+                {/* Progress Bar Strip */}
+                <div className="w-full lg:w-80 space-y-2 shrink-0">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-slate-600">
+                      {isAm ? "የርዕሶች ሽፋን" : "Topic Mastery"}
+                    </span>
+                    <span className="font-semibold tabular-nums text-slate-900">
+                      {completedTopics}/{totalKnownPool} {isAm ? "ተጠናቋል" : "completed"} ({masteryPct}%)
+                    </span>
+                  </div>
+                  <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-emerald-600 transition-all"
+                      style={{ width: `${masteryPct}%` }}
+                    />
+                  </div>
+                </div>
+              </section>
+
+              {/* Borderless 4-Column Stat Strip */}
+              <section className="px-5 sm:px-7 py-5 grid grid-cols-2 lg:grid-cols-4 gap-5 sm:gap-6">
+                <div>
+                  <div className="text-xs text-slate-500">
+                    {isAm ? "የተጠናቀቁ ርዕሶች" : "Completed Topics"}
+                  </div>
+                  <div className="text-2xl sm:text-3xl font-bold tabular-nums text-slate-900 mt-1">
+                    {completedTopics}
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
+                    {trackedTopics} {isAm ? "በክትትል ላይ" : "tracked overall"}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-xs text-slate-500">
+                    {isAm ? "የAI ውይይቶች" : "Study Conversations"}
+                  </div>
+                  <div className="text-2xl sm:text-3xl font-bold tabular-nums text-slate-900 mt-1">
+                    {stats.conversation_count ?? 0}
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">
+                    {isAm ? "የተቀመጡ ክፍለ ጊዜዎች" : "Saved tutor sessions"}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-xs text-slate-500">
+                    {isAm ? "የፈተና ሙከራዎች" : "Quiz Practice"}
+                  </div>
+                  <div className="text-2xl sm:text-3xl font-bold tabular-nums text-slate-900 mt-1">
+                    {stats.quiz_attempts ?? 0}
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
+                    {quizResults.length > 0
+                      ? `${passedQuizzes}/${quizResults.length} passed`
+                      : isAm
+                        ? "ገና አልተጀመረም"
+                        : "Ready when you are"}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-xs text-slate-500">
+                    {isAm ? "የሚቀጥሉ ምክሮች" : "Suggested Next"}
+                  </div>
+                  <div className="text-2xl sm:text-3xl font-bold tabular-nums text-indigo-600 mt-1">
+                    {recommendations.length}
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">
+                    {isAm ? "ለእርስዎ የተመረጡ" : "Tailored to your history"}
+                  </div>
+                </div>
+              </section>
+
+              {/* Recommended Next Steps */}
+              <section className="px-5 sm:px-7 py-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base sm:text-lg font-semibold text-slate-900">
+                      {isAm ? "ቀጥሎ የሚመከሩ ርዕሶች" : "Next Up for You"}
                     </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {isAm
+                        ? "በአጭር ጥያቄ ይጀምሩ ወይም የተማሩትን ምልክት ያድርጉ።"
+                        : "Launch a guided tutor session or check off topics you already know."}
+                    </p>
                   </div>
                   <button
                     type="button"
                     onClick={onOpenTopics}
-                    className="text-xs font-semibold text-emerald-700"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:underline"
                   >
-                    {isAm ? "ተጨማሪ ፈተና" : "More quizzes"}
+                    <Compass className="w-3.5 h-3.5" />
+                    <span>{isAm ? "ሁሉንም ርዕሶች ይመልከቱ" : "Browse all topics"}</span>
                   </button>
                 </div>
-                <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100">
-                  {data.quiz_results.length === 0 ? (
-                    <p className="text-sm text-slate-500 p-4">
+
+                {recommendations.length === 0 ? (
+                  <div className="rounded-xl bg-slate-50 p-4 flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-sm text-slate-600">
                       {isAm
-                        ? "ገና ፈተና አልወሰዱም።"
-                        : "No quiz attempts yet. Try the Topics & Quizzes page."}
+                        ? "ሁሉንም የሚመከሩ ርዕሶች አጠናቀዋል! አዲስ ጥያቄ መጠየቅ ይችላሉ።"
+                        : "You've completed every tracked topic—ask the AI Tutor anything new whenever you're curious."}
                     </p>
+                    <button
+                      type="button"
+                      onClick={() => onOpenLearn()}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 rounded-xl transition"
+                    >
+                      <span>{isAm ? "አዲስ ጥያቄ ጠይቅ" : "Start new question"}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {recommendations.map((rec) => {
+                      const isMarking = markingId === rec.topic_id;
+                      return (
+                        <div
+                          key={rec.topic_id}
+                          className="rounded-xl bg-slate-50 p-4 sm:p-5 flex flex-col justify-between gap-4"
+                        >
+                          <div className="space-y-1.5">
+                            <span className="inline-block text-[11px] font-semibold uppercase tracking-wide text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md">
+                              {rec.category}
+                            </span>
+                            <h3 className="font-semibold text-base text-slate-900">
+                              {rec.title}
+                            </h3>
+                            <p className="text-xs text-slate-600 leading-relaxed">
+                              {rec.reason}
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => onOpenLearn(rec.sample_question)}
+                              className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 rounded-lg transition"
+                            >
+                              <span>{isAm ? "በAI መምህር ተማር" : "Ask about this"}</span>
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isMarking}
+                              onClick={() => markComplete(rec.topic_id)}
+                              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-100 disabled:opacity-50 px-3 py-2 rounded-lg transition"
+                            >
+                              {isMarking ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              )}
+                              <span>{isAm ? "ተጠናቋል በል" : "Mark complete"}</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              {/* Two-Column Conversations + Quiz Results */}
+              <section className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-100">
+                {/* Recent Conversations */}
+                <div className="px-5 sm:px-7 py-6 space-y-4 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-base font-semibold text-slate-900">
+                      {isAm ? "የቅርብ ጊዜ ውይይቶች" : "Recent Conversations"}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => onOpenLearn()}
+                      className="text-xs font-medium text-emerald-700 hover:underline"
+                    >
+                      {isAm ? "+ አዲስ ውይይት" : "+ New chat"}
+                    </button>
+                  </div>
+
+                  {data.recent_conversations.length === 0 ? (
+                    <div className="rounded-xl bg-slate-50 p-4 text-xs sm:text-sm text-slate-500">
+                      {isAm
+                        ? "ገና ውይይት የለም። በAI መምህር አንድ ጥያቄ ይጀምሩ።"
+                        : "No saved conversations yet. Start a session with the AI Tutor."}
+                    </div>
                   ) : (
-                    data.quiz_results.map((q) => (
-                      <div key={q.id} className="px-4 py-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-medium text-slate-900 truncate">
-                            {q.question || q.quiz_id}
-                          </span>
+                    <div className="divide-y divide-slate-100">
+                      {data.recent_conversations.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => onResumeConversation?.(c.id)}
+                          className="w-full text-left py-3 first:pt-1 last:pb-1 flex items-center justify-between gap-3 group hover:opacity-85 transition min-w-0"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 inline-flex items-center justify-center shrink-0">
+                              <MessageSquare className="w-4 h-4" />
+                            </span>
+                            <div className="min-w-0">
+                              <div className="text-sm font-medium text-slate-900 truncate group-hover:text-indigo-600 transition">
+                                {c.title}
+                              </div>
+                              <div className="text-xs text-slate-400 mt-0.5">
+                                {formatFriendlyDate(c.created_at)}
+                              </div>
+                            </div>
+                          </div>
+                          <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 shrink-0 transition" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Quiz Results */}
+                <div className="px-5 sm:px-7 py-6 space-y-4 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-base font-semibold text-slate-900">
+                      {isAm ? "የፈተና ውጤቶች" : "Quiz Results"}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={onOpenTopics}
+                      className="text-xs font-medium text-indigo-600 hover:underline"
+                    >
+                      {isAm ? "ተጨማሪ ፈተና ውሰድ" : "Practice quizzes"}
+                    </button>
+                  </div>
+
+                  {quizResults.length === 0 ? (
+                    <div className="rounded-xl bg-slate-50 p-4 text-xs sm:text-sm text-slate-500">
+                      {isAm
+                        ? "ገና ፈተና አልወሰዱም። ርዕሶች እና ፈተናዎች ገጽ ላይ ይሞክሩ።"
+                        : "No quiz attempts yet. Head over to Topics & Quizzes to test yourself."}
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-100">
+                      {quizResults.map((q) => (
+                        <div
+                          key={q.id}
+                          className="py-3 first:pt-1 last:pb-1 flex items-center justify-between gap-3 min-w-0"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <CheckCircle2
+                              className={`w-4 h-4 shrink-0 ${
+                                q.correct ? "text-emerald-600" : "text-amber-500"
+                              }`}
+                            />
+                            <span className="text-sm font-medium text-slate-900 truncate">
+                              {q.question || q.quiz_id}
+                            </span>
+                          </div>
                           <span
-                            className={`text-xs font-bold px-2 py-0.5 rounded-full ${
+                            className={`text-xs font-semibold tabular-nums px-2.5 py-0.5 rounded-full shrink-0 ${
                               q.correct
                                 ? "bg-emerald-50 text-emerald-700"
                                 : "bg-amber-50 text-amber-800"
@@ -246,51 +486,57 @@ export default function Dashboard({
                             {q.score}%
                           </span>
                         </div>
-                      </div>
-                    ))
+                      ))}
+                    </div>
                   )}
                 </div>
-              </div>
-            </section>
-
-            {data.progress.length > 0 && (
-              <section>
-                <h2 className="text-lg font-bold text-slate-900 mb-4">
-                  {isAm ? "የትምህርት ሂደት" : "Learning Progress"}
-                </h2>
-                <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100">
-                  {data.progress.map((p) => (
-                    <div
-                      key={p.topic_id}
-                      className="px-4 py-3 flex items-center justify-between gap-3"
-                    >
-                      <div>
-                        <div className="text-sm font-medium text-slate-900">{p.title}</div>
-                        <div className="text-xs text-slate-500">
-                          {new Date(p.updated_at).toLocaleString()}
-                        </div>
-                      </div>
-                      <span
-                        className={`text-xs font-semibold px-2.5 py-1 rounded-full ${
-                          p.completion_status === "completed"
-                            ? "bg-emerald-50 text-emerald-700"
-                            : "bg-slate-100 text-slate-600"
-                        }`}
-                      >
-                        {p.completion_status === "completed"
-                          ? isAm
-                            ? "ተጠናቋል"
-                            : "Completed"
-                          : isAm
-                            ? "በሂደት ላይ"
-                            : "In progress"}
-                      </span>
-                    </div>
-                  ))}
-                </div>
               </section>
-            )}
-          </>
+
+              {/* Learning Progress Ledger */}
+              {data.progress.length > 0 && (
+                <section className="px-5 sm:px-7 py-6 space-y-4">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-emerald-600" />
+                    <h2 className="text-base font-semibold text-slate-900">
+                      {isAm ? "የትምህርት ሂደት መዝገብ" : "Learning Progress"}
+                    </h2>
+                  </div>
+                  <div className="divide-y divide-slate-100">
+                    {data.progress.map((p) => (
+                      <div
+                        key={p.topic_id}
+                        className="py-3 first:pt-1 last:pb-1 flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-sm font-medium text-slate-900 truncate">
+                            {p.title}
+                          </div>
+                          <div className="text-xs text-slate-400 mt-0.5">
+                            {formatFriendlyDate(p.updated_at)}
+                          </div>
+                        </div>
+                        <span
+                          className={`text-xs font-semibold px-2.5 py-1 rounded-full shrink-0 ${
+                            p.completion_status === "completed"
+                              ? "bg-emerald-50 text-emerald-700"
+                              : "bg-slate-100 text-slate-600"
+                          }`}
+                        >
+                          {p.completion_status === "completed"
+                            ? isAm
+                              ? "ተጠናቋል"
+                              : "Completed"
+                            : isAm
+                              ? "በሂደት ላይ"
+                              : "In progress"}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </div>
+          )
         )}
       </main>
     </div>
