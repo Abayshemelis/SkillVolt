@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, 
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.v1.deps import get_optional_user, require_admin
+from app.api.v1.deps import get_current_user, require_admin
 from app.db.database import get_db
 from app.db.models import User
 from app.services.analytics_service import (
@@ -52,7 +52,7 @@ class SessionEndRequest(BaseModel):
 def session_heartbeat(
     payload: SessionHeartbeatRequest,
     x_session_id: Optional[str] = Header(default=None, alias="X-Session-Id"),
-    current_user: Optional[User] = Depends(get_optional_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """Start or extend a deduplicated browser learning session."""
@@ -60,7 +60,7 @@ def session_heartbeat(
     sess = touch_or_create_session(
         db,
         session_id=sid,
-        user_id=current_user.id if current_user else None,
+        user_id=current_user.id,
         language_code=payload.language_code,
     )
     if sess is None:
@@ -77,7 +77,7 @@ def session_heartbeat(
 def session_end(
     payload: SessionEndRequest,
     x_session_id: Optional[str] = Header(default=None, alias="X-Session-Id"),
-    current_user: Optional[User] = Depends(get_optional_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """Finalize session duration cleanly on logout or tab close."""
@@ -85,7 +85,7 @@ def session_end(
     sess = end_session(
         db,
         session_id=sid,
-        user_id=current_user.id if current_user else None,
+        user_id=current_user.id,
     )
     if sess is None:
         return {"ended": False}
@@ -101,7 +101,7 @@ def session_end(
 def track_client_event(
     payload: ClientEventRequest,
     x_session_id: Optional[str] = Header(default=None, alias="X-Session-Id"),
-    current_user: Optional[User] = Depends(get_optional_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """Record meaningful client-side educational interactions (course/lesson opens, browser voice, language choice)."""
@@ -109,7 +109,7 @@ def track_client_event(
         db,
         event_type=payload.event_type,
         feature_name=payload.feature_name,
-        user_id=current_user.id if current_user else None,
+        user_id=current_user.id,
         session_id=payload.session_id or x_session_id,
         language_code=payload.language_code,
         metadata=payload.metadata,

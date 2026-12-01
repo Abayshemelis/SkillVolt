@@ -51,31 +51,15 @@ def get_db() -> Generator[Session, None, None]:
         db.close()
 
 
-def _sqlite_add_missing_columns() -> None:
-    """Best-effort additive migration for local SQLite MVP databases."""
-    settings = get_settings()
-    if not settings.database_url.startswith("sqlite"):
-        return
-    statements = [
-        "ALTER TABLE users ADD COLUMN is_active BOOLEAN DEFAULT 1 NOT NULL",
-    ]
-    with engine.begin() as conn:
-        for statement in statements:
-            try:
-                conn.execute(text(statement))
-            except Exception:
-                # Column already exists
-                pass
-
-
 def init_db() -> None:
-    """Create tables if they do not exist, then seed baseline data."""
+    """Create tables if they do not exist, apply pending migrations, and seed baseline data."""
     from app.db import models  # noqa: F401
+    from app.db.migrations import run_migrations
     from app.db.seed import run_startup_seed
     from app.services.analytics_service import sync_legacy_analytics_backfill
 
     Base.metadata.create_all(bind=engine)
-    _sqlite_add_missing_columns()
+    run_migrations(engine)
     db = SessionLocal()
     try:
         run_startup_seed(db)

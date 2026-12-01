@@ -1,10 +1,9 @@
-"""Database seeding for languages, educational resources, and optional admin user."""
+"""Database seeding for languages, educational resources, and verified Google admin assignment."""
 
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.security import hash_password
-from app.db.models import EducationalResource, Language, User, UserPreference
+from app.db.models import EducationalResource, Language, User
 from app.services.knowledge_base import LEARNING_TOPICS
 from app.services.languages import LANGUAGES
 
@@ -48,31 +47,33 @@ def seed_resources(db: Session) -> None:
 
 
 def bootstrap_admin(db: Session) -> None:
-    """Create or promote the configured admin account (FR-54)."""
+    """Ensure configured Google admin account has admin role (never promotes unverified legacy rows)."""
     settings = get_settings()
-    email = (settings.admin_email or "").strip().lower()
-    if not email:
-        return
+    target_sub = (settings.admin_google_sub or "").strip()
+    target_email = (settings.admin_email or "").strip().lower()
 
-    user = db.query(User).filter(User.email == email).first()
-    if user is None:
-        if not settings.admin_password or len(settings.admin_password) < 6:
-            return
-        user = User(
-            email=email,
-            password_hash=hash_password(settings.admin_password),
-            role="admin",
-            is_active=True,
+    updated = False
+    if target_sub:
+        user = db.query(User).filter(User.google_sub == target_sub).first()
+        if user is not None and (user.role != "admin" or not user.is_active):
+            user.role = "admin"
+            user.is_active = True
+            updated = True
+
+    if target_email:
+        google_users = (
+            db.query(User)
+            .filter(User.google_sub.isnot(None), User.email == target_email)
+            .all()
         )
-        db.add(user)
-        db.flush()
-        db.add(UserPreference(user_id=user.id))
-    else:
-        user.role = "admin"
-        user.is_active = True
-        if settings.admin_password and len(settings.admin_password) >= 6:
-            user.password_hash = hash_password(settings.admin_password)
-    db.commit()
+        for user in google_users:
+            if user.role != "admin" or not user.is_active:
+                user.role = "admin"
+                user.is_active = True
+                updated = True
+
+    if updated:
+        db.commit()
 
 
 def run_startup_seed(db: Session) -> None:

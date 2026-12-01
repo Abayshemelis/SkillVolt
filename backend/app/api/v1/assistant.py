@@ -5,7 +5,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
-from app.api.v1.deps import get_optional_user
+from app.api.v1.deps import get_current_user
 from app.core.config import get_settings
 from app.core.security import enforce_rate_limit, validate_image_bytes
 from app.db.database import get_db
@@ -79,7 +79,7 @@ def _persist_turn(
 async def submit_chat_question(
     payload: ChatRequest,
     x_session_id: Optional[str] = Header(default=None, alias="X-Session-Id"),
-    current_user: Optional[User] = Depends(get_optional_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     history = [{"sender": m.sender, "content": m.content} for m in payload.history]
@@ -123,7 +123,10 @@ async def submit_chat_question(
 
 
 @router.get("/speech-capabilities")
-def speech_capabilities(language: str = "am"):
+def speech_capabilities(
+    language: str = "am",
+    _current_user: User = Depends(get_current_user),
+):
     """Expose browser vs server ASR mode for the learning UI."""
     return get_speech_capabilities(language)
 
@@ -137,7 +140,7 @@ async def submit_voice_question(
     technical_term_mode: str = Form(default="mixed"),
     conversation_id: Optional[str] = Form(default=None),
     x_session_id: Optional[str] = Header(default=None, alias="X-Session-Id"),
-    current_user: Optional[User] = Depends(get_optional_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     settings = get_settings()
@@ -225,7 +228,7 @@ async def submit_image_question(
     learning_level: str = Form(default="beginner"),
     conversation_id: Optional[str] = Form(default=None),
     x_session_id: Optional[str] = Header(default=None, alias="X-Session-Id"),
-    current_user: Optional[User] = Depends(get_optional_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     settings = get_settings()
@@ -256,7 +259,11 @@ async def submit_image_question(
 
 
 @router.post("/feedback", status_code=status.HTTP_201_CREATED)
-def submit_feedback(payload: FeedbackRequest, db: Session = Depends(get_db)):
+def submit_feedback(
+    payload: FeedbackRequest,
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     record = FeedbackRecord(
         message_id=payload.message_id,
         rating=payload.rating,
@@ -271,7 +278,7 @@ def submit_feedback(payload: FeedbackRequest, db: Session = Depends(get_db)):
 async def text_to_speech(
     payload: TTSRequest,
     x_session_id: Optional[str] = Header(default=None, alias="X-Session-Id"),
-    current_user: Optional[User] = Depends(get_optional_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     audio_bytes, media_type = await synthesize_speech(payload.text, payload.language)

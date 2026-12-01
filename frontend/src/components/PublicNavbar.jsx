@@ -6,6 +6,7 @@ import {
   Globe,
   Info,
   LayoutDashboard,
+  LogIn,
   Mail,
   Menu,
   Shield,
@@ -204,7 +205,7 @@ export default function PublicNavbar({
               <ThemeToggle theme={theme} onToggle={onToggleTheme} />
             )}
 
-            {user && (
+            {user ? (
               <button
                 type="button"
                 onClick={() => handleNav("dashboard")}
@@ -219,6 +220,21 @@ export default function PublicNavbar({
                 <LayoutDashboard className="w-4 h-4" />
                 <span className="hidden xl:inline">{t.dashboard}</span>
               </button>
+            ) : (
+              activeView !== "login" && (
+                <button
+                  type="button"
+                  onClick={() => handleNav("login")}
+                  className={`hidden md:inline-flex items-center gap-1.5 text-sm font-medium px-3 py-1.5 rounded-lg border transition whitespace-nowrap shrink-0 ${
+                    isDark
+                      ? "border-[#2e2e2e] text-zinc-200 hover:text-white hover:bg-white/10"
+                      : "border-slate-200 text-[#0F172A] hover:text-[#4F46E5] hover:border-indigo-200 hover:bg-[#EEF2FF]/60"
+                  }`}
+                >
+                  <LogIn className="w-4 h-4 text-[#4F46E5]" />
+                  <span>{isAm ? "ግባ" : "Sign in"}</span>
+                </button>
+              )
             )}
 
             {user?.role === "admin" && (
@@ -333,19 +349,29 @@ export default function PublicNavbar({
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold truncate">
-                      {user.name || user.email}
-                    </div>
-                    {user.name && user.email && (
-                      <div
-                        className={`text-[11px] truncate ${
-                          isDark ? "text-zinc-400" : "text-slate-500"
-                        }`}
-                      >
-                        {user.email}
-                      </div>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {user.picture_url && (
+                      <img
+                        src={user.picture_url}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="w-8 h-8 rounded-full object-cover shrink-0 border border-slate-200"
+                      />
                     )}
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold truncate">
+                        {user.full_name || user.name || user.email}
+                      </div>
+                      {(user.full_name || user.name) && user.email && (
+                        <div
+                          className={`text-[11px] truncate ${
+                            isDark ? "text-zinc-400" : "text-slate-500"
+                          }`}
+                        >
+                          {user.email}
+                        </div>
+                      )}
+                    </div>
                   </div>
                   <span
                     className={`text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full shrink-0 ${
@@ -506,6 +532,20 @@ export default function PublicNavbar({
                   : "border-slate-100 bg-slate-50/70"
               }`}
             >
+              {!user && activeView !== "login" && (
+                <button
+                  type="button"
+                  onClick={() => handleNav("login")}
+                  className={`w-full inline-flex items-center justify-center gap-2 text-sm font-semibold px-4 py-2.5 rounded-2xl border transition ${
+                    isDark
+                      ? "border-[#2e2e2e] bg-[#1c1c1c] text-white hover:bg-[#242424]"
+                      : "border-slate-200 bg-white text-[#0F172A] hover:bg-slate-100"
+                  }`}
+                >
+                  <LogIn className="w-4 h-4 text-[#4F46E5]" />
+                  <span>{isAm ? "በGoogle ይግቡ" : "Continue with Google"}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

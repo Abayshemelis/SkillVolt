@@ -1,19 +1,22 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import { Loader2, Zap } from "lucide-react";
 import LandingPage from "./components/LandingPage";
 import AboutPage from "./components/AboutPage";
 import ContactPage from "./components/ContactPage";
+import LoginPage from "./components/LoginPage";
 import LearningInterface from "./components/LearningInterface";
 import TopicsAndQuizzes from "./components/TopicsAndQuizzes";
 import Dashboard from "./components/Dashboard";
 import AdminPanel from "./components/AdminPanel";
 import ThemeToggle from "./components/ThemeToggle";
-import { api } from "./services/api";
+import { api, setUnauthorizedHandler } from "./services/api";
 
 // Map URL path <-> view name
 const PATH_TO_VIEW = {
   "/": "landing",
   "/about": "about",
   "/contact": "contact",
+  "/login": "login",
   "/learn": "learn",
   "/topics": "topics",
   "/dashboard": "dashboard",
@@ -22,11 +25,37 @@ const PATH_TO_VIEW = {
 const VIEW_TO_PATH = Object.fromEntries(
   Object.entries(PATH_TO_VIEW).map(([p, v]) => [v, p])
 );
+const PROTECTED_VIEWS = new Set(["learn", "topics", "dashboard", "admin"]);
+const ALLOWED_NEXT_PATHS = new Set(["/", "/learn", "/topics", "/dashboard", "/admin", "/about", "/contact"]);
+const PENDING_QUESTION_KEY = "skillvolt_pending_question";
 
 /** Resolve the initial view from the current browser URL. */
 function viewFromPath(pathname) {
-  const clean = pathname.replace(/\/$/, "") || "/";
-  return PATH_TO_VIEW[clean] ?? null; // null = unknown → 404
+  const clean = (pathname || "/").replace(/\/$/, "") || "/";
+  return PATH_TO_VIEW[clean] ?? null; // null = unknown -> 404
+}
+
+function sanitizeNextPath(rawNext, fallback = "/dashboard") {
+  if (!rawNext || typeof rawNext !== "string") return fallback;
+  const trimmed = rawNext.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\")) {
+    return fallback;
+  }
+  const pathOnly = trimmed.split("?")[0].split("#")[0].replace(/\/$/, "") || "/";
+  return ALLOWED_NEXT_PATHS.has(pathOnly) ? trimmed : fallback;
+}
+
+function readLoginQuery() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return {
+      next: sanitizeNextPath(params.get("next"), "/dashboard"),
+      error: params.get("error") || "",
+      reason: params.get("reason") || "",
+    };
+  } catch {
+    return { next: "/dashboard", error: "", reason: "" };
+  }
 }
 
 function buildFallbackContactInfo() {
@@ -39,9 +68,9 @@ function buildFallbackContactInfo() {
 export default function App() {
   const [view, setViewRaw] = useState(() => {
     const fromPath = viewFromPath(window.location.pathname);
-    // If path is unknown we'll show 404; use "notfound" sentinel
     return fromPath ?? "notfound";
   });
+  const [loginMeta, setLoginMeta] = useState(() => readLoginQuery());
   const [language, setLanguage] = useState("en");
   const [learningLevel, setLearningLevel] = useState("beginner");
   const [techTermMode, setTechTermMode] = useState("mixed");
@@ -50,6 +79,7 @@ export default function App() {
   const [languages, setLanguages] = useState([]);
   const [contactInfo, setContactInfo] = useState(buildFallbackContactInfo);
   const [user, setUser] = useState(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [theme, setTheme] = useState(() => {
     try {
       return localStorage.getItem("skillvolt_theme") === "dark" ? "dark" : "light";
@@ -80,29 +110,97 @@ export default function App() {
     }, 60);
   };
 
-  // Sync view -> URL (with optional in-page section anchor)
-  const setView = (nextView, sectionId = null) => {
-    setViewRaw(nextView);
-    const basePath = VIEW_TO_PATH[nextView] ?? "/";
-    const fullTarget = sectionId ? `${basePath}#${sectionId}` : basePath;
-    if (`${window.location.pathname}${window.location.hash}` !== fullTarget) {
-      window.history.pushState({ view: nextView, sectionId }, "", fullTarget);
-    }
-    scrollToTarget(sectionId);
-  };
+  const navigateToLogin = useCallback(
+    (intendedPath = "/dashboard", { reason = "", error = "", replace = false } = {}) => {
+      const safeNext = sanitizeNextPath(intendedPath, "/dashboard");
+      const params = new URLSearchParams({ next: safeNext });
+      if (reason) params.set("reason", reason);
+      if (error) params.set("error", error);
+      const loginUrl = `/login?${params.toString()}`;
+      setLoginMeta({ next: safeNext, reason, error });
+      setViewRaw("login");
+      if (replace) {
+        window.history.replaceState({ view: "login" }, "", loginUrl);
+      } else if (`${window.location.pathname}${window.location.search}` !== loginUrl) {
+        window.history.pushState({ view: "login" }, "", loginUrl);
+      }
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    []
+  );
 
-  // Handle browser back/forward
+  // Sync view -> URL (preserving intended destination on protected views when logged out)
+  const setView = useCallback(
+    (nextView, sectionId = null) => {
+      const targetPath = VIEW_TO_PATH[nextView] ?? "/";
+      if (PROTECTED_VIEWS.has(nextView) && !user) {
+        navigateToLogin(targetPath);
+        return;
+      }
+      if (nextView === "login") {
+        if (user) {
+          setViewRaw("dashboard");
+          window.history.replaceState({ view: "dashboard" }, "", "/dashboard");
+          window.scrollTo({ top: 0, behavior: "smooth" });
+          return;
+        }
+        navigateToLogin("/dashboard");
+        return;
+      }
+      setViewRaw(nextView);
+      const fullTarget = sectionId ? `${targetPath}#${sectionId}` : targetPath;
+      if (`${window.location.pathname}${window.location.hash}` !== fullTarget) {
+        window.history.pushState({ view: nextView, sectionId }, "", fullTarget);
+      }
+      scrollToTarget(sectionId);
+    },
+    [user, navigateToLogin]
+  );
+
+  // Register global 401 session-expiry redirect handler
+  useEffect(() => {
+    setUnauthorizedHandler((failedPath) => {
+      setUser(null);
+      const currentView = viewFromPath(window.location.pathname);
+      const intended =
+        currentView && PROTECTED_VIEWS.has(currentView)
+          ? window.location.pathname
+          : failedPath?.startsWith("/admin")
+            ? "/admin"
+            : "/dashboard";
+      navigateToLogin(intended, { reason: "expired", replace: true });
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [navigateToLogin]);
+
+  // Handle browser back/forward while enforcing route guards cleanly
   useEffect(() => {
     const onPop = (e) => {
-      const v = e.state?.view ?? viewFromPath(window.location.pathname) ?? "notfound";
-      setViewRaw(v);
+      const urlView = viewFromPath(window.location.pathname);
+      const nextView = e.state?.view ?? urlView ?? "notfound";
+      if (nextView === "login") {
+        if (user) {
+          setViewRaw("dashboard");
+          window.history.replaceState({ view: "dashboard" }, "", "/dashboard");
+          return;
+        }
+        setLoginMeta(readLoginQuery());
+        setViewRaw("login");
+        return;
+      }
+      if (PROTECTED_VIEWS.has(nextView) && authChecked && !user) {
+        navigateToLogin(VIEW_TO_PATH[nextView] || "/dashboard", { replace: true });
+        return;
+      }
+      setViewRaw(nextView);
       const hashId = window.location.hash ? window.location.hash.slice(1) : e.state?.sectionId;
       scrollToTarget(hashId || null);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, []);
+  }, [user, authChecked, navigateToLogin]);
 
+  // Startup initialization: restore cookie session, languages, and contact info
   useEffect(() => {
     if (window.location.hash) {
       scrollToTarget(window.location.hash.slice(1));
@@ -129,13 +227,72 @@ export default function App() {
       })
       .catch(() => {});
 
-    if (localStorage.getItem("skillvolt_token")) {
-      api
-        .getMe()
-        .then((me) => setUser(me))
-        .catch(() => localStorage.removeItem("skillvolt_token"));
-    }
+    let cancelled = false;
+    api
+      .getSession()
+      .then((session) => {
+        if (cancelled) return;
+        if (session?.authenticated && session?.user) {
+          setUser(session.user);
+          // Restore any pending sample question triggered before Google redirect
+          try {
+            const rawPending = sessionStorage.getItem(PENDING_QUESTION_KEY);
+            if (rawPending) {
+              sessionStorage.removeItem(PENDING_QUESTION_KEY);
+              const parsed = JSON.parse(rawPending);
+              if (parsed?.lang) setLanguage(parsed.lang);
+              if (parsed?.question) setInitialQuestion(parsed.question);
+            }
+          } catch {}
+        } else {
+          setUser(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setUser(null);
+      })
+      .finally(() => {
+        if (!cancelled) setAuthChecked(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  // Load saved preferences whenever user becomes authenticated
+  useEffect(() => {
+    if (!user) return undefined;
+    let active = true;
+    api
+      .getPreferences()
+      .then((prefs) => {
+        if (!active || !prefs) return;
+        if (prefs.language_code) setLanguage(prefs.language_code);
+        if (prefs.learning_level) setLearningLevel(prefs.learning_level);
+        if (prefs.technical_term_mode) setTechTermMode(prefs.technical_term_mode);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  // Enforce auth guard once startup session check finishes
+  useEffect(() => {
+    if (!authChecked) return;
+    if (PROTECTED_VIEWS.has(view) && !user) {
+      navigateToLogin(VIEW_TO_PATH[view] || "/dashboard", { replace: true });
+      return;
+    }
+    if (view === "login" && user && !loginMeta.error) {
+      const targetView = viewFromPath(loginMeta.next) || "dashboard";
+      const safeView = targetView === "login" ? "dashboard" : targetView;
+      const safePath = VIEW_TO_PATH[safeView] || "/dashboard";
+      setViewRaw(safeView);
+      window.history.replaceState({ view: safeView }, "", safePath);
+    }
+  }, [authChecked, view, user, loginMeta, navigateToLogin]);
 
   // Periodic session heartbeat while user is active on a visible tab
   useEffect(() => {
@@ -151,12 +308,26 @@ export default function App() {
 
   const handleLanguageChange = (nextLang) => {
     setLanguage(nextLang);
-    api.trackEvent("LanguageChanged", "language_selector", nextLang);
+    if (user) {
+      api.trackEvent("LanguageChanged", "language_selector", nextLang);
+    }
   };
 
   const handleStartLearning = (question = "", langOverride = null) => {
     if (langOverride) {
       setLanguage(langOverride);
+    }
+    if (!user) {
+      if (question || langOverride) {
+        try {
+          sessionStorage.setItem(
+            PENDING_QUESTION_KEY,
+            JSON.stringify({ question: question || "", lang: langOverride || language })
+          );
+        } catch {}
+      }
+      navigateToLogin("/learn");
+      return;
     }
     if (question) {
       setInitialQuestion(question);
@@ -166,10 +337,60 @@ export default function App() {
   };
 
   const handleResumeConversation = (conversationId) => {
+    if (!user) {
+      navigateToLogin("/learn");
+      return;
+    }
     setResumeConversationId(conversationId);
     setInitialQuestion("");
     setView("learn");
   };
+
+  const handleLogout = async () => {
+    await api.logout();
+    setUser(null);
+    setInitialQuestion("");
+    setResumeConversationId(null);
+    try {
+      sessionStorage.removeItem(PENDING_QUESTION_KEY);
+    } catch {}
+    navigateToLogin("/dashboard", { replace: true });
+  };
+
+  // Show neutral verifying screen while restoring cookie session on protected URLs
+  if (PROTECTED_VIEWS.has(view) && !authChecked) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-white text-[#0F172A] px-4">
+        <div className="w-11 h-11 rounded-2xl bg-[#4F46E5] text-white flex items-center justify-center mb-4 shadow-sm">
+          <Zap className="w-5 h-5" />
+        </div>
+        <div className="inline-flex items-center gap-2 text-sm font-medium text-slate-600">
+          <Loader2 className="w-4 h-4 animate-spin text-[#4F46E5]" />
+          <span>Verifying your SkillVolt session...</span>
+        </div>
+      </div>
+    );
+  }
+
+  // Protected route fallback guard — render LoginPage immediately if not authenticated
+  if ((PROTECTED_VIEWS.has(view) && !user) || view === "login") {
+    const query = view === "login" ? loginMeta : { next: VIEW_TO_PATH[view] || "/dashboard", error: "", reason: "" };
+    return (
+      <LoginPage
+        language={language}
+        onLanguageChange={handleLanguageChange}
+        languages={languages}
+        onNavigate={setView}
+        nextPath={query.next}
+        authError={query.error}
+        reason={query.reason}
+        user={user}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        contactInfo={contactInfo}
+      />
+    );
+  }
 
   if (view === "notfound") {
     return (
@@ -198,10 +419,10 @@ export default function App() {
       <AdminPanel
         language={language}
         onBackHome={() => setView("landing")}
+        onLogout={handleLogout}
         theme={theme}
         onToggleTheme={toggleTheme}
         user={user}
-        onUserChange={setUser}
       />
     );
   }
@@ -214,6 +435,7 @@ export default function App() {
         onOpenLearn={handleStartLearning}
         onOpenTopics={() => setView("topics")}
         onResumeConversation={handleResumeConversation}
+        onLogout={handleLogout}
         theme={theme}
         onToggleTheme={toggleTheme}
       />
@@ -287,8 +509,8 @@ export default function App() {
         onOpenTopics={() => setView("topics")}
         onOpenDashboard={() => setView("dashboard")}
         onOpenAdmin={() => setView("admin")}
+        onLogout={handleLogout}
         user={user}
-        onUserChange={setUser}
         theme={theme}
         onToggleTheme={toggleTheme}
       />

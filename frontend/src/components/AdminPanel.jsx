@@ -17,7 +17,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { api, getToken, setToken } from "../services/api";
+import { api } from "../services/api";
 import AnalyticsDashboard from "./AnalyticsDashboard";
 import ThemeToggle from "./ThemeToggle";
 
@@ -44,10 +44,10 @@ const FOOTPRINT_LABELS = {
 export default function AdminPanel({
   language,
   onBackHome,
+  onLogout,
   theme = "light",
   onToggleTheme,
   user = null,
-  onUserChange,
 }) {
   const isAm = language === "am";
   const isDark = theme === "dark";
@@ -64,35 +64,6 @@ export default function AdminPanel({
     title: "",
     source_url: "",
   });
-
-  // Admin sign-in state when /admin is opened directly without an admin session
-  const [loginEmail, setLoginEmail] = useState("");
-  const [loginPassword, setLoginPassword] = useState("");
-  const [loginBusy, setLoginBusy] = useState(false);
-  const [loginError, setLoginError] = useState("");
-  const [checkingToken, setCheckingToken] = useState(() => Boolean(!user && getToken()));
-
-  useEffect(() => {
-    if (user || !getToken()) {
-      setCheckingToken(false);
-      return;
-    }
-    let cancelled = false;
-    api
-      .getMe()
-      .then((me) => {
-        if (!cancelled) onUserChange?.(me);
-      })
-      .catch(() => {
-        setToken(null);
-      })
-      .finally(() => {
-        if (!cancelled) setCheckingToken(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [user, onUserChange]);
 
   useEffect(() => {
     if (!mobileMenuOpen) return undefined;
@@ -135,27 +106,13 @@ export default function AdminPanel({
     }
   }, [user]);
 
-  const handleAdminSignIn = async (e) => {
-    e.preventDefault();
-    setLoginBusy(true);
-    setLoginError("");
-    try {
-      const res = await api.login(loginEmail.trim(), loginPassword);
-      setToken(res.access_token);
-      const me = await api.getMe();
-      onUserChange?.(me);
-      setLoginPassword("");
-    } catch (err) {
-      setLoginError(err.message || "Sign in failed");
-    } finally {
-      setLoginBusy(false);
+  const handleSignOut = async () => {
+    if (onLogout) {
+      await onLogout();
+    } else {
+      await api.logout();
+      window.location.assign("/login");
     }
-  };
-
-  const handleSignOut = () => {
-    api.endSession();
-    setToken(null);
-    onUserChange?.(null);
   };
 
   const toggleUser = async (targetUser, field, value) => {
@@ -532,18 +489,6 @@ export default function AdminPanel({
     </>
   );
 
-  if (checkingToken) {
-    return (
-      <div className="min-h-screen bg-slate-50">
-        {renderShellHeader(false)}
-        <div className="flex items-center justify-center gap-2 py-24 text-sm text-slate-600">
-          <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
-          <span>{isAm ? "መለያዎን በመፈተሽ ላይ..." : "Checking your workspace session..."}</span>
-        </div>
-      </div>
-    );
-  }
-
   if (!user) {
     return (
       <div className="min-h-screen bg-slate-50">
@@ -551,7 +496,7 @@ export default function AdminPanel({
         <main className="max-w-md mx-auto px-4 py-14">
           <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-7 space-y-5">
             <div className="space-y-1.5">
-              <div className="inline-flex items-center gap-2 text-xs font-medium text-emerald-700">
+              <div className="inline-flex items-center gap-2 text-xs font-medium text-[#4F46E5]">
                 <Lock className="w-3.5 h-3.5" />
                 <span>{isAm ? "የአስተዳዳሪ መግቢያ" : "Administrator Sign-In"}</span>
               </div>
@@ -560,53 +505,18 @@ export default function AdminPanel({
               </h1>
               <p className="text-sm text-slate-500 leading-relaxed">
                 {isAm
-                  ? "የትንታኔ ዳሽቦርዱን እና የተጠቃሚ ቅንብሮችን ለማየት በአስተዳዳሪ መለያዎ ይግቡ።"
-                  : "Enter your administrator email and password to open platform analytics, accounts, and resources."}
+                  ? "የትንታኔ ዳሽቦርዱን እና የተጠቃሚ ቅንብሮችን ለማየት በአስተዳዳሪ Google መለያዎ ይግቡ።"
+                  : "Sign in with an authorized Google administrator account to open platform analytics, accounts, and resources."}
               </p>
             </div>
 
-            {loginError && (
-              <div className="bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm rounded-xl px-3.5 py-2.5">
-                {loginError}
-              </div>
-            )}
-
-            <form onSubmit={handleAdminSignIn} className="space-y-3.5">
-              <div className="space-y-1">
-                <label className="block text-xs font-medium text-slate-700">
-                  {isAm ? "ኢሜይል" : "Email address"}
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={loginEmail}
-                  onChange={(e) => setLoginEmail(e.target.value)}
-                  placeholder="admin@skillvolt.et"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="block text-xs font-medium text-slate-700">
-                  {isAm ? "የይለፍ ቃል" : "Password"}
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={loginPassword}
-                  onChange={(e) => setLoginPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={loginBusy}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-semibold py-2.5 transition"
-              >
-                {loginBusy && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>{isAm ? "ግባ" : "Continue to Admin"}</span>
-              </button>
-            </form>
+            <button
+              type="button"
+              onClick={() => window.location.assign(api.getGoogleLoginUrl("/admin"))}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#4F46E5] hover:bg-indigo-700 text-white text-sm font-semibold py-2.5 transition"
+            >
+              <span>{isAm ? "በGoogle ይቀጥሉ" : "Continue with Google"}</span>
+            </button>
           </div>
         </main>
       </div>
@@ -706,10 +616,26 @@ export default function AdminPanel({
                         <tr key={u.id} className="hover:bg-slate-50 transition">
                           <td className="px-5 py-3.5">
                             <div className="flex items-center gap-3">
-                              <span className="w-8 h-8 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold inline-flex items-center justify-center shrink-0">
-                                {getInitials(u.email)}
-                              </span>
-                              <span className="text-slate-900 font-medium">{u.email}</span>
+                              {u.picture_url ? (
+                                <img
+                                  src={u.picture_url}
+                                  alt=""
+                                  referrerPolicy="no-referrer"
+                                  className="w-8 h-8 rounded-full object-cover shrink-0 border border-slate-200"
+                                />
+                              ) : (
+                                <span className="w-8 h-8 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold inline-flex items-center justify-center shrink-0">
+                                  {getInitials(u.full_name || u.email)}
+                                </span>
+                              )}
+                              <div className="min-w-0">
+                                <div className="text-slate-900 font-medium truncate">
+                                  {u.full_name || u.email}
+                                </div>
+                                {u.full_name && (
+                                  <div className="text-xs text-slate-500 truncate">{u.email}</div>
+                                )}
+                              </div>
                             </div>
                           </td>
                           <td className="px-5 py-3.5">

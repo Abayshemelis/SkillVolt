@@ -1,10 +1,19 @@
 """Backend test suite covering SRS Section 15.2 test cases and API contracts."""
 
+import base64
+import datetime as dt
+import json
 import os
 import sys
+import time
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from cryptography.x509.oid import NameOID
 from fastapi.testclient import TestClient
 
 # Ensure backend/ is importable and use an isolated test database
@@ -15,11 +24,83 @@ os.environ["LLM_API_KEY"] = ""
 os.environ["OPENROUTER_API_KEY"] = ""
 os.environ["OPENAI_API_KEY"] = ""
 
-from app.core.security import rate_limiter  # noqa: E402
-from app.db.database import Base, engine  # noqa: E402
+from app.core.security import create_access_token, hash_token, rate_limiter  # noqa: E402
+from app.db.database import Base, SessionLocal, engine  # noqa: E402
+from app.db.models import AuthSession, User, UserPreference  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services.ai_engine import AIProvider, TeachingRequest, teaching_engine  # noqa: E402
 from app.services.analytics_service import _invalidate_cache  # noqa: E402
+
+
+def _make_test_rsa_bundle():
+    priv = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "accounts.google.com")])
+    now = dt.datetime.now(dt.timezone.utc)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(issuer)
+        .public_key(priv.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - dt.timedelta(minutes=5))
+        .not_valid_after(now + dt.timedelta(days=1))
+        .sign(priv, hashes.SHA256())
+    )
+    pem = cert.public_bytes(serialization.Encoding.PEM).decode("ascii")
+    return priv, pem
+
+
+_TEST_RSA_PRIV, _TEST_RSA_CERT_PEM = _make_test_rsa_bundle()
+
+
+def _sign_google_id_token(payload: dict, kid: str = "test-kid", priv_key=None) -> str:
+    signer = priv_key or _TEST_RSA_PRIV
+
+    def _b64u(raw: bytes) -> str:
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+    header_b64 = _b64u(json.dumps({"alg": "RS256", "typ": "JWT", "kid": kid}).encode("utf-8"))
+    payload_b64 = _b64u(json.dumps(payload).encode("utf-8"))
+    sig = signer.sign(f"{header_b64}.{payload_b64}".encode("ascii"), padding.PKCS1v15(), hashes.SHA256())
+    return f"{header_b64}.{payload_b64}.{_b64u(sig)}"
+
+
+def _create_google_session_headers(
+    email: str = "learner@gmail.com",
+    role: str = "learner",
+    google_sub: str | None = None,
+    full_name: str = "SkillVolt Learner",
+) -> tuple[dict, User]:
+    """Create a real Google-linked User + AuthSession in DB for feature tests."""
+    db = SessionLocal()
+    now = dt.datetime.now(dt.timezone.utc)
+    sub = google_sub or f"sub-{email}"
+    user = db.query(User).filter(User.google_sub == sub).first()
+    if user is None:
+        user = User(
+            google_sub=sub,
+            email=email,
+            full_name=full_name,
+            role=role,
+            is_active=True,
+            last_login_at=now,
+        )
+        db.add(user)
+        db.flush()
+        db.add(UserPreference(user_id=user.id))
+    auth_sess = AuthSession(
+        user_id=user.id,
+        csrf_token_hash=hash_token("test-csrf"),
+        created_at=now,
+        last_seen_at=now,
+        expires_at=now + dt.timedelta(days=1),
+    )
+    db.add(auth_sess)
+    db.commit()
+    db.refresh(user)
+    token = create_access_token(subject=user.id, role=user.role, jti=auth_sess.id)
+    db.close()
+    return {"Authorization": f"Bearer {token}"}, user
 
 
 @pytest.fixture(autouse=True)
@@ -59,8 +140,10 @@ def test_health_and_languages(client: TestClient):
 
 
 def test_tc02_english_question(client: TestClient):
+    headers, _u = _create_google_session_headers("tc02@gmail.com")
     res = client.post(
         "/api/v1/assistant/chat",
+        headers=headers,
         json={
             "message": "What is an IP address?",
             "explanation_language": "en",
@@ -77,8 +160,10 @@ def test_tc02_english_question(client: TestClient):
 
 
 def test_tc03_amharic_question(client: TestClient):
+    headers, _u = _create_google_session_headers("tc03@gmail.com")
     res = client.post(
         "/api/v1/assistant/chat",
+        headers=headers,
         json={
             "message": "What is a firewall?",
             "explanation_language": "am",
@@ -95,8 +180,10 @@ def test_tc03_amharic_question(client: TestClient):
 
 
 def test_tc04_and_tc05_simplify_and_followup_context(client: TestClient):
+    headers, _u = _create_google_session_headers("tc04@gmail.com")
     res = client.post(
         "/api/v1/assistant/chat",
+        headers=headers,
         json={
             "message": "Explain this even more simply",
             "explanation_language": "en",
@@ -114,24 +201,29 @@ def test_tc04_and_tc05_simplify_and_followup_context(client: TestClient):
 
 
 def test_tc08_and_tc09_empty_message_and_invalid_request(client: TestClient):
+    headers, _u = _create_google_session_headers("tc08@gmail.com")
     empty_res = client.post(
         "/api/v1/assistant/chat",
+        headers=headers,
         json={"message": "   ", "explanation_language": "en"},
     )
     assert empty_res.status_code == 422
 
     invalid_res = client.post(
         "/api/v1/assistant/chat",
+        headers=headers,
         json={"message": "What is DNS?", "learning_level": "invalid-level"},
     )
     assert invalid_res.status_code == 422
 
 
 def test_tc10_and_tc11_image_upload_valid_and_invalid(client: TestClient):
+    headers, _u = _create_google_session_headers("tc10@gmail.com")
     # Valid minimal PNG signature
     png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
     ok_res = client.post(
         "/api/v1/assistant/image",
+        headers=headers,
         files={"image": ("screenshot.png", png_bytes, "image/png")},
         data={"question": "What does this error mean?", "explanation_language": "en"},
     )
@@ -141,6 +233,7 @@ def test_tc10_and_tc11_image_upload_valid_and_invalid(client: TestClient):
     # Invalid file disguised as PNG
     bad_res = client.post(
         "/api/v1/assistant/image",
+        headers=headers,
         files={"image": ("malware.exe", b"MZ\x90\x00", "image/png")},
         data={"question": "Explain"},
     )
@@ -152,9 +245,11 @@ def test_tc12_disconnected_ai_provider_handled_gracefully(client: TestClient):
         async def generate(self, req: TeachingRequest):
             raise ConnectionError("Simulated AI provider outage")
 
+    headers, _u = _create_google_session_headers("tc12@gmail.com")
     teaching_engine.primary = FailingProvider()
     res = client.post(
         "/api/v1/assistant/chat",
+        headers=headers,
         json={"message": "What is a firewall?", "explanation_language": "en"},
     )
     assert res.status_code == 200
@@ -165,8 +260,10 @@ def test_tc12_disconnected_ai_provider_handled_gracefully(client: TestClient):
 
 
 def test_fr15_off_topic_scope_enforcement(client: TestClient):
+    headers, _u = _create_google_session_headers("fr15@gmail.com")
     res = client.post(
         "/api/v1/assistant/chat",
+        headers=headers,
         json={
             "message": "How do I cook pasta for dinner?",
             "explanation_language": "en",
@@ -219,17 +316,12 @@ def test_addis_ai_routing_for_local_language(monkeypatch):
 
 
 def test_auth_preferences_conversations_and_learning(client: TestClient):
-    reg = client.post(
-        "/api/v1/auth/register",
-        json={"email": "learner@skillvolt.et", "password": "securepassword123"},
-    )
-    assert reg.status_code == 201
-    token = reg.json()["access_token"]
-    headers = {"Authorization": f"Bearer {token}"}
+    headers, _user = _create_google_session_headers("learner@gmail.com", google_sub="sub-learner-1")
 
     me = client.get("/api/v1/users/me", headers=headers)
     assert me.status_code == 200
-    assert me.json()["email"] == "learner@skillvolt.et"
+    assert me.json()["email"] == "learner@gmail.com"
+    assert me.json()["google_sub"] == "sub-learner-1"
 
     pref = client.put(
         "/api/v1/users/preferences",
@@ -264,11 +356,11 @@ def test_auth_preferences_conversations_and_learning(client: TestClient):
     delete_res = client.delete(f"/api/v1/conversations/{conv_id}", headers=headers)
     assert delete_res.status_code == 204
 
-    topics = client.get("/api/v1/topics")
+    topics = client.get("/api/v1/topics", headers=headers)
     assert topics.status_code == 200
     assert len(topics.json()["topics"]) >= 5
 
-    quizzes = client.get("/api/v1/quizzes")
+    quizzes = client.get("/api/v1/quizzes", headers=headers)
     assert quizzes.status_code == 200
     quiz_id = quizzes.json()["quizzes"][0]["id"]
 
@@ -297,7 +389,12 @@ def test_auth_preferences_conversations_and_learning(client: TestClient):
 
 
 def test_speech_capabilities_and_voice_with_transcript(client: TestClient):
-    caps = client.get("/api/v1/assistant/speech-capabilities", params={"language": "am"})
+    headers, _u = _create_google_session_headers("voice_cap@gmail.com")
+    caps = client.get(
+        "/api/v1/assistant/speech-capabilities",
+        headers=headers,
+        params={"language": "am"},
+    )
     assert caps.status_code == 200
     body = caps.json()
     assert body["language"] == "am"
@@ -307,6 +404,7 @@ def test_speech_capabilities_and_voice_with_transcript(client: TestClient):
     # Without ASR deps, browser transcript path still works (FR-29)
     voice = client.post(
         "/api/v1/assistant/voice",
+        headers=headers,
         data={
             "transcript": "What is an IP address?",
             "explanation_language": "en",
@@ -346,6 +444,7 @@ def test_voice_audio_uses_mocked_ethio_asr(client: TestClient, monkeypatch):
         lambda *_args, **_kwargs: FakeResult(),
     )
 
+    headers, _u = _create_google_session_headers("voice_am@gmail.com")
     wav_header = (
         b"RIFF$\x00\x00\x00WAVEfmt "
         b"\x10\x00\x00\x00\x01\x00\x01\x00"
@@ -354,6 +453,7 @@ def test_voice_audio_uses_mocked_ethio_asr(client: TestClient, monkeypatch):
     )
     res = client.post(
         "/api/v1/assistant/voice",
+        headers=headers,
         files={"audio": ("clip.wav", wav_header, "audio/wav")},
         data={
             "explanation_language": "am",
@@ -368,29 +468,7 @@ def test_voice_audio_uses_mocked_ethio_asr(client: TestClient, monkeypatch):
 
 
 def test_admin_panel_and_language_toggle(client: TestClient):
-    from app.core.security import hash_password
-    from app.db.database import SessionLocal
-    from app.db.models import User, UserPreference
-
-    db = SessionLocal()
-    admin = User(
-        email="admin@skillvolt.et",
-        password_hash=hash_password("adminpassword123"),
-        role="admin",
-        is_active=True,
-    )
-    db.add(admin)
-    db.flush()
-    db.add(UserPreference(user_id=admin.id))
-    db.commit()
-    db.close()
-
-    login = client.post(
-        "/api/v1/auth/login",
-        json={"email": "admin@skillvolt.et", "password": "adminpassword123"},
-    )
-    assert login.status_code == 200
-    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    headers, _admin = _create_google_session_headers("admin@gmail.com", role="admin")
 
     monitoring = client.get("/api/v1/admin/monitoring", headers=headers)
     assert monitoring.status_code == 200
@@ -398,7 +476,7 @@ def test_admin_panel_and_language_toggle(client: TestClient):
 
     users = client.get("/api/v1/admin/users", headers=headers)
     assert users.status_code == 200
-    assert any(u["email"] == "admin@skillvolt.et" for u in users.json()["users"])
+    assert any(u["email"] == "admin@gmail.com" for u in users.json()["users"])
 
     lang_update = client.patch(
         "/api/v1/admin/languages/om",
@@ -423,11 +501,7 @@ def test_admin_panel_and_language_toggle(client: TestClient):
     )
     assert resource.status_code == 201
 
-    forbidden = client.post(
-        "/api/v1/auth/register",
-        json={"email": "learner2@skillvolt.et", "password": "securepassword123"},
-    )
-    learner_headers = {"Authorization": f"Bearer {forbidden.json()['access_token']}"}
+    learner_headers, _learner2 = _create_google_session_headers("learner2@gmail.com", role="learner")
     blocked = client.get("/api/v1/admin/monitoring", headers=learner_headers)
     assert blocked.status_code == 403
 
@@ -577,9 +651,11 @@ def test_tts_endpoint_cleans_markdown_before_synthesis(client: TestClient, monke
 
     monkeypatch.setattr(speech_service, "_synthesize_with_addis_tts", fake_addis_tts)
 
+    headers, _u = _create_google_session_headers("tts@gmail.com")
     raw_lesson = "# 🔐 **Important:** ⭐\n- First point\n- `5 * 4 = 20`\n---"
     res = client.post(
         "/api/v1/assistant/tts",
+        headers=headers,
         json={"text": raw_lesson, "language": "am"},
     )
     assert res.status_code == 200
@@ -743,10 +819,6 @@ def test_ethiopic_romanization_only_for_local_mms_fallback():
 
 
 def test_analytics_rbac_authorization(client: TestClient):
-    from app.core.security import hash_password
-    from app.db.database import SessionLocal
-    from app.db.models import User, UserPreference
-
     endpoints = [
         "/api/v1/admin/analytics/overview",
         "/api/v1/admin/analytics/users",
@@ -756,35 +828,11 @@ def test_analytics_rbac_authorization(client: TestClient):
     for url in endpoints:
         assert client.get(url).status_code == 401
 
-    reg = client.post(
-        "/api/v1/auth/register",
-        json={"email": "learner_rbac@skillvolt.et", "password": "securepassword123"},
-    )
-    assert reg.status_code == 201
-    learner_headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
-    me = client.get("/api/v1/users/me", headers=learner_headers)
-    assert me.status_code == 200
-    for url in endpoints + [f"/api/v1/admin/analytics/users/{me.json()['id']}"]:
+    learner_headers, me_user = _create_google_session_headers("learner_rbac@gmail.com", role="learner")
+    for url in endpoints + [f"/api/v1/admin/analytics/users/{me_user.id}"]:
         assert client.get(url, headers=learner_headers).status_code == 403
 
-    db = SessionLocal()
-    admin = User(
-        email="admin_rbac@skillvolt.et",
-        password_hash=hash_password("adminpassword123"),
-        role="admin",
-        is_active=True,
-    )
-    db.add(admin)
-    db.flush()
-    db.add(UserPreference(user_id=admin.id))
-    db.commit()
-    db.close()
-
-    login = client.post(
-        "/api/v1/auth/login",
-        json={"email": "admin_rbac@skillvolt.et", "password": "adminpassword123"},
-    )
-    admin_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    admin_headers, _admin = _create_google_session_headers("admin_rbac@gmail.com", role="admin")
     for url in endpoints:
         assert client.get(url, headers=admin_headers).status_code == 200
 
@@ -794,17 +842,10 @@ def test_analytics_session_deduplication_inactivity_and_logout(client: TestClien
     from app.db.database import SessionLocal
     from app.db.models import UserSession
 
-    reg = client.post(
-        "/api/v1/auth/register",
-        json={"email": "sessions_user@skillvolt.et", "password": "securepassword123"},
-    )
-    assert reg.status_code == 201
-    token = reg.json()["access_token"]
-    me = client.get("/api/v1/users/me", headers={"Authorization": f"Bearer {token}"})
-    assert me.status_code == 200
-    user_id = me.json()["id"]
+    auth_headers, me_user = _create_google_session_headers("sessions_user@gmail.com", role="learner")
+    user_id = me_user.id
     shared_sid = "multi-tab-session-001"
-    headers = {"Authorization": f"Bearer {token}", "X-Session-Id": shared_sid}
+    headers = {**auth_headers, "X-Session-Id": shared_sid}
 
     hb1 = client.post(
         "/api/v1/analytics/session/heartbeat",
@@ -868,7 +909,7 @@ def test_analytics_session_deduplication_inactivity_and_logout(client: TestClien
 
     logout = client.post(
         "/api/v1/auth/logout",
-        headers={"Authorization": f"Bearer {token}", "X-Session-Id": new_sid},
+        headers={**auth_headers, "X-Session-Id": new_sid},
     )
     assert logout.status_code == 200
 
@@ -890,6 +931,7 @@ def test_analytics_metrics_cohorts_features_languages_and_privacy(client: TestCl
     db = SessionLocal()
 
     admin = User(
+        google_sub="sub-analytics-admin",
         email="analytics_admin@skillvolt.et",
         password_hash=hash_password("adminpassword123"),
         role="admin",
@@ -897,6 +939,7 @@ def test_analytics_metrics_cohorts_features_languages_and_privacy(client: TestCl
         created_at=now_utc,
     )
     returning_user = User(
+        google_sub="sub-returning",
         email="returning@skillvolt.et",
         password_hash=hash_password("securepassword123"),
         role="learner",
@@ -1013,25 +1056,25 @@ def test_analytics_metrics_cohorts_features_languages_and_privacy(client: TestCl
     db.close()
     _invalidate_cache()
 
-    # Admin logs in -> active today (#1)
-    admin_login = client.post(
-        "/api/v1/auth/login",
-        json={"email": "analytics_admin@skillvolt.et", "password": "adminpassword123"},
+    # Admin session active today (#1)
+    admin_headers, admin_obj = _create_google_session_headers(
+        "analytics_admin@skillvolt.et", role="admin", google_sub="sub-analytics-admin"
     )
-    assert admin_login.status_code == 200
-    admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
-
-    # Returning learner logs in -> active today (#2) and executes real platform actions
-    ret_login = client.post(
-        "/api/v1/auth/login",
-        json={"email": "returning@skillvolt.et", "password": "securepassword123"},
+    assert client.post(
+        "/api/v1/analytics/events",
+        headers=admin_headers,
+        json={"event_type": "CourseOpened", "feature_name": "courses", "language_code": "en"},
+    ).status_code == 201
+    # Returning learner session active today (#2) and executes real platform actions
+    ret_base_headers, _ret_obj = _create_google_session_headers(
+        "returning@skillvolt.et", role="learner", google_sub="sub-returning"
     )
-    assert ret_login.status_code == 200
     ret_sid = "returning-live-session"
     ret_headers = {
-        "Authorization": f"Bearer {ret_login.json()['access_token']}",
+        **ret_base_headers,
         "X-Session-Id": ret_sid,
     }
+    assert client.get("/api/v1/dashboard", headers=ret_headers).status_code == 200
 
     assert client.post(
         "/api/v1/assistant/chat",
@@ -1073,7 +1116,7 @@ def test_analytics_metrics_cohorts_features_languages_and_privacy(client: TestCl
         json={"language_code": "om", "learning_level": "intermediate", "technical_term_mode": "mixed"},
     ).status_code == 200
 
-    quizzes = client.get("/api/v1/quizzes").json()["quizzes"]
+    quizzes = client.get("/api/v1/quizzes", headers=ret_headers).json()["quizzes"]
     quiz_id = quizzes[0]["id"]
     assert client.post(
         f"/api/v1/quizzes/{quiz_id}/attempts",
@@ -1316,45 +1359,429 @@ def test_contact_submission_persistence_spam_duplicate_and_admin_access(client: 
 
     # 6. Admin-only endpoint authorization
     assert client.get("/api/v1/admin/contact-messages").status_code == 401
-    reg = client.post(
-        "/api/v1/auth/register",
-        json={"email": "learner_contact@skillvolt.et", "password": "securepassword123"},
-    )
-    learner_headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+    learner_headers, _l = _create_google_session_headers("learner_contact@gmail.com", role="learner")
     assert client.get("/api/v1/admin/contact-messages", headers=learner_headers).status_code == 403
 
-    db = SessionLocal()
-    admin = User(
-        email="contact_admin@skillvolt.et",
-        password_hash=hash_password("adminpassword123"),
-        role="admin",
-        is_active=True,
-    )
-    db.add(admin)
-    db.flush()
-    db.add(UserPreference(user_id=admin.id))
-    db.commit()
-    db.close()
-
-    login = client.post(
-        "/api/v1/auth/login",
-        json={"email": "contact_admin@skillvolt.et", "password": "adminpassword123"},
-    )
-    admin_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    admin_headers, _a = _create_google_session_headers("contact_admin@gmail.com", role="admin")
     admin_list = client.get("/api/v1/admin/contact-messages", headers=admin_headers)
     assert admin_list.status_code == 200
     assert any(m["email"] == "selam@example.com" for m in admin_list.json()["messages"])
 
 
 def test_public_spa_routes_and_direct_refresh(client: TestClient):
-    from pathlib import Path
-
     dist_index = Path(__file__).resolve().parents[2] / "frontend" / "dist" / "index.html"
     if not dist_index.is_file():
         pytest.skip("frontend/dist/index.html not built yet")
 
-    for route in ("/", "/about", "/contact", "/topics"):
+    for route in ("/", "/about", "/contact", "/login", "/topics", "/dashboard", "/learn"):
         res = client.get(route)
         assert res.status_code == 200
         assert "text/html" in res.headers["content-type"]
         assert '<div id="root"></div>' in res.text
+
+
+def test_mandatory_auth_rejects_unauthenticated_learning_endpoints_and_legacy_passwords(client: TestClient):
+    # Legacy password endpoints are permanently disabled
+    assert client.post("/api/v1/auth/register", json={"email": "x@y.com", "password": "password123"}).status_code == 410
+    assert client.post("/api/v1/auth/login", json={"email": "x@y.com", "password": "password123"}).status_code == 410
+
+    # Public routes stay accessible without logging in
+    assert client.get("/health").status_code == 200
+    assert client.get("/api/v1/languages").status_code == 200
+    assert client.get("/api/v1/contact/info").status_code == 200
+    assert client.get("/api/v1/auth/google/config").status_code == 200
+    sess = client.get("/api/v1/auth/session")
+    assert sess.status_code == 200
+    assert sess.json() == {"authenticated": False, "user": None}
+
+    # Every protected endpoint MUST reject unauthenticated requests with 401
+    protected_gets = [
+        "/api/v1/users/me",
+        "/api/v1/users/preferences",
+        "/api/v1/assistant/speech-capabilities",
+        "/api/v1/topics",
+        "/api/v1/quizzes",
+        "/api/v1/progress",
+        "/api/v1/conversations",
+        "/api/v1/dashboard",
+        "/api/v1/admin/monitoring",
+        "/api/v1/admin/users",
+    ]
+    for path in protected_gets:
+        assert client.get(path).status_code == 401, f"GET {path} allowed unauthenticated access"
+
+    protected_posts = [
+        ("/api/v1/assistant/chat", {"json": {"message": "What is DNS?"}}),
+        ("/api/v1/assistant/voice", {"data": {"transcript": "What is DNS?"}}),
+        ("/api/v1/assistant/tts", {"json": {"text": "Hello", "language": "en"}}),
+        ("/api/v1/assistant/feedback", {"json": {"rating": "helpful"}}),
+        ("/api/v1/quizzes/quiz-ip-address/attempts", {"json": {"submitted_answer": "test"}}),
+        ("/api/v1/progress", {"json": {"topic_id": "computer-fundamentals", "completion_status": "completed"}}),
+        ("/api/v1/conversations", {"json": {"title": "Test"}}),
+        ("/api/v1/analytics/session/heartbeat", {"json": {"session_id": "s1"}}),
+        ("/api/v1/analytics/session/end", {"json": {"session_id": "s1"}}),
+        ("/api/v1/analytics/events", {"json": {"event_type": "CourseOpened", "feature_name": "topics"}}),
+    ]
+    for path, kwargs in protected_posts:
+        assert client.post(path, **kwargs).status_code == 401, f"POST {path} allowed unauthenticated access"
+
+
+def test_google_oauth_pkce_flow_sessions_isolation_csrf_and_revocation(client: TestClient, monkeypatch):
+    import hashlib
+    import httpx
+    from google.oauth2 import id_token as google_id_token
+    from app.api.v1 import auth as auth_api
+    from app.core.config import Settings
+    from app.db.models import QuizAttempt
+    from app.services import google_auth
+
+    client_id = "test-google-client.apps.googleusercontent.com"
+    client_secret = "test-google-secret-never-exposed"
+    test_settings = Settings(
+        database_url="sqlite:///./test_skillvolt.db",
+        secret_key="test-secret-key-for-google-oauth",
+        google_client_id=client_id,
+        google_client_secret=client_secret,
+        google_redirect_uri="http://localhost:5173/api/v1/auth/google/callback",
+        frontend_url="http://localhost:5173",
+        admin_email="google-admin@gmail.com",
+    )
+    monkeypatch.setattr(auth_api, "get_settings", lambda: test_settings)
+    from app.api.v1 import deps as deps_api
+    monkeypatch.setattr(deps_api, "get_settings", lambda: test_settings)
+    monkeypatch.setattr(
+        google_id_token,
+        "_fetch_certs",
+        lambda _req, _url: {"test-kid": _TEST_RSA_CERT_PEM},
+    )
+
+    cfg = client.get("/api/v1/auth/google/config")
+    assert cfg.status_code == 200
+    assert cfg.json() == {"enabled": True, "provider": "google"}
+    assert client_secret not in cfg.text
+
+    def run_google_login(
+        c: TestClient,
+        *,
+        sub: str,
+        email: str,
+        full_name: str,
+        picture: str,
+        next_target: str = "/topics",
+        email_verified: bool = True,
+        bad_nonce: str | None = None,
+        bad_aud: str | None = None,
+        bad_iss: str | None = None,
+        expired: bool = False,
+        priv_key=None,
+        cancel_error: str | None = None,
+        tamper_state: bool = False,
+    ):
+        start = c.get("/api/v1/auth/google/login", params={"next": next_target}, follow_redirects=False)
+        assert start.status_code == 302
+        auth_url = urlparse(start.headers["location"])
+        assert auth_url.netloc == "accounts.google.com"
+        q = parse_qs(auth_url.query)
+        assert q["client_id"][0] == client_id
+        assert q["code_challenge_method"][0] == "S256"
+        assert q["scope"][0] == "openid email profile"
+        state = q["state"][0]
+        nonce = q["nonce"][0]
+        challenge = q["code_challenge"][0]
+
+        if cancel_error:
+            return c.get(
+                "/api/v1/auth/google/callback",
+                params={"error": cancel_error, "state": state},
+                follow_redirects=False,
+            )
+
+        if tamper_state:
+            return c.get(
+                "/api/v1/auth/google/callback",
+                params={"code": "fake-code", "state": "tampered-state"},
+                follow_redirects=False,
+            )
+
+        now_ts = int(time.time())
+        id_tok = _sign_google_id_token(
+            {
+                "iss": bad_iss or "https://accounts.google.com",
+                "aud": bad_aud or client_id,
+                "sub": sub,
+                "email": email,
+                "email_verified": email_verified,
+                "name": full_name,
+                "picture": picture,
+                "nonce": bad_nonce if bad_nonce is not None else nonce,
+                "iat": now_ts - 600 if expired else now_ts,
+                "exp": now_ts - 60 if expired else now_ts + 300,
+            },
+            priv_key=priv_key,
+        )
+
+        async def fake_post(self, url, data=None, headers=None):
+            assert url == google_auth.GOOGLE_TOKEN_ENDPOINT
+            assert data["client_id"] == client_id
+            assert data["client_secret"] == client_secret
+            verifier = data["code_verifier"]
+            computed = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
+            assert computed == challenge
+            return httpx.Response(200, json={"id_token": id_tok}, request=httpx.Request("POST", url))
+
+        monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+        return c.get(
+            "/api/v1/auth/google/callback",
+            params={"code": f"code-for-{sub}", "state": state},
+            follow_redirects=False,
+        )
+
+    # 1. Cancelled sign-in creates NO account and sets NO session cookie
+    with TestClient(app) as c_cancel:
+        cancel_res = run_google_login(
+            c_cancel,
+            sub="sub-cancel",
+            email="cancel@gmail.com",
+            full_name="Cancel User",
+            picture="https://example.com/p.png",
+            cancel_error="access_denied",
+        )
+        assert cancel_res.status_code == 302
+        assert "/login" in cancel_res.headers["location"]
+        assert "error=cancelled" in cancel_res.headers["location"]
+        assert c_cancel.get("/api/v1/auth/session").json()["authenticated"] is False
+        db = SessionLocal()
+        assert db.query(User).filter(User.google_sub == "sub-cancel").first() is None
+        db.close()
+
+    # 2. Tampered state, wrong nonce, wrong audience, wrong issuer, expired token, wrong signature, unverified email -> ALL rejected
+    bad_priv, _ = _make_test_rsa_bundle()
+    with TestClient(app) as c_bad:
+        for bad_kwargs in (
+            {"tamper_state": True},
+            {"bad_nonce": "wrong-nonce"},
+            {"bad_aud": "other-client.apps.googleusercontent.com"},
+            {"bad_iss": "https://evil.example.com"},
+            {"expired": True},
+            {"priv_key": bad_priv},
+            {"email_verified": False},
+        ):
+            r = run_google_login(
+                c_bad,
+                sub="sub-bad",
+                email="bad@gmail.com",
+                full_name="Bad User",
+                picture="https://example.com/b.png",
+                **bad_kwargs,
+            )
+            assert r.status_code == 302
+            assert "error=" in r.headers["location"]
+            assert c_bad.get("/api/v1/auth/session").json()["authenticated"] is False
+
+    # 3. Real User #1 signs in via Google -> redirects to intended /topics, sets HttpOnly + CSRF cookies, persists progress
+    with TestClient(app) as c1:
+        cb1 = run_google_login(
+            c1,
+            sub="google-sub-1001",
+            email="abebe.bikila@gmail.com",
+            full_name="Abebe Bikila",
+            picture="https://lh3.googleusercontent.com/a/abebe",
+            next_target="/topics",
+        )
+        assert cb1.status_code == 302
+        assert cb1.headers["location"].endswith("/topics")
+        assert test_settings.session_cookie_name in cb1.cookies
+        assert test_settings.csrf_cookie_name in cb1.cookies
+        csrf_1 = c1.cookies.get(test_settings.csrf_cookie_name)
+        captured_cookie_1 = c1.cookies.get(test_settings.session_cookie_name)
+
+        # Browser reload restores session cleanly
+        sess1 = c1.get("/api/v1/auth/session")
+        assert sess1.status_code == 200
+        assert sess1.json()["authenticated"] is True
+        assert sess1.json()["user"]["google_sub"] == "google-sub-1001"
+        assert sess1.json()["user"]["full_name"] == "Abebe Bikila"
+        assert sess1.json()["user"]["picture_url"] == "https://lh3.googleusercontent.com/a/abebe"
+        user1_id = sess1.json()["user"]["id"]
+
+        # CSRF protection: mutating POST with HttpOnly cookie WITHOUT X-CSRF-Token -> 403
+        no_csrf = c1.post("/api/v1/assistant/chat", json={"message": "What is an API?"})
+        assert no_csrf.status_code == 403
+
+        # With valid X-CSRF-Token -> creates isolated conversation & progress
+        ok_chat = c1.post(
+            "/api/v1/assistant/chat",
+            headers={"X-CSRF-Token": csrf_1},
+            json={"message": "What is an API?"},
+        )
+        assert ok_chat.status_code == 200
+        user1_conv_id = ok_chat.json()["conversation_id"]
+        assert c1.post(
+            "/api/v1/quizzes/quiz-ip-address/attempts",
+            headers={"X-CSRF-Token": csrf_1},
+            json={"submitted_answer": "To identify a device and route data to the right destination"},
+        ).status_code == 200
+
+        # Returning sign-in with same `sub` (even if email changed!) updates same user, ZERO duplicate accounts
+        cb1_again = run_google_login(
+            c1,
+            sub="google-sub-1001",
+            email="abebe.new@gmail.com",
+            full_name="Abebe B.",
+            picture="https://lh3.googleusercontent.com/a/abebe2",
+            next_target="/dashboard",
+        )
+        assert cb1_again.status_code == 302
+        sess1_again = c1.get("/api/v1/auth/session")
+        assert sess1_again.json()["user"]["id"] == user1_id
+        assert sess1_again.json()["user"]["email"] == "abebe.new@gmail.com"
+        csrf_1_new = c1.cookies.get(test_settings.csrf_cookie_name)
+
+        # Logout revokes session server-side AND invalidates any replayed old cookie
+        logout_res = c1.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf_1_new})
+        assert logout_res.status_code == 200
+        assert c1.get("/api/v1/auth/session").json()["authenticated"] is False
+        replay = c1.get(
+            "/api/v1/users/me",
+            cookies={test_settings.session_cookie_name: captured_cookie_1},
+        )
+        assert replay.status_code == 401
+
+        # Expired server session cookie is also rejected
+        cb_exp = run_google_login(
+            c1,
+            sub="google-sub-1001",
+            email="abebe.new@gmail.com",
+            full_name="Abebe B.",
+            picture="https://lh3.googleusercontent.com/a/abebe2",
+            next_target="/dashboard",
+        )
+        assert cb_exp.status_code == 302
+        db = SessionLocal()
+        latest_sess = (
+            db.query(AuthSession)
+            .filter(AuthSession.user_id == user1_id, AuthSession.revoked_at.is_(None))
+            .order_by(AuthSession.created_at.desc())
+            .first()
+        )
+        latest_sess.expires_at = dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=30)
+        db.commit()
+        db.close()
+        assert c1.get("/api/v1/users/me").status_code == 401
+        assert c1.get("/api/v1/auth/session").json()["authenticated"] is False
+
+    # 4. Separate Google User #2 signs in -> isolated identity, cannot access User #1's data
+    with TestClient(app) as c2:
+        cb2 = run_google_login(
+            c2,
+            sub="google-sub-2002",
+            email="tirunesh@gmail.com",
+            full_name="Tirunesh Dibaba",
+            picture="https://lh3.googleusercontent.com/a/tirunesh",
+            next_target="/learn",
+        )
+        assert cb2.status_code == 302
+        sess2 = c2.get("/api/v1/auth/session")
+        user2_id = sess2.json()["user"]["id"]
+        assert user2_id != user1_id
+        assert c2.get(f"/api/v1/conversations/{user1_conv_id}").status_code == 403
+        assert c2.get("/api/v1/conversations").json()["conversations"] == []
+        dash2 = c2.get("/api/v1/dashboard").json()
+        assert dash2["stats"]["quiz_attempts"] == 0
+
+        db = SessionLocal()
+        assert db.query(User).filter(User.google_sub == "google-sub-1001").count() == 1
+        assert db.query(User).filter(User.google_sub == "google-sub-2002").count() == 1
+        assert db.query(QuizAttempt).filter(QuizAttempt.user_id == user1_id).count() == 1
+        db.close()
+
+    # 5. Production redirect & Secure cookie resolution check
+    prod_settings = Settings(
+        environment="production",
+        google_client_id=client_id,
+        google_client_secret=client_secret,
+        google_redirect_uri="https://skillvolt.onrender.com/api/v1/auth/google/callback",
+        frontend_url="https://skillvolt.onrender.com",
+    )
+    assert prod_settings.cookie_secure_for_request(False) is True
+    assert prod_settings.effective_frontend_url == "https://skillvolt.onrender.com"
+
+
+def test_database_migration_preserves_legacy_records_and_avoids_email_merging():
+    from sqlalchemy import create_engine, inspect, text
+    from app.core.config import Settings
+    from app.db.database import Base
+    from app.db.migrations import run_migrations
+    from app.services.google_auth import upsert_google_user
+
+    mig_db_path = Path("test_legacy_migration.db")
+    if mig_db_path.exists():
+        mig_db_path.unlink()
+
+    mig_engine = create_engine("sqlite:///./test_legacy_migration.db", future=True)
+    try:
+        # Simulate a legacy pre-Google SkillVolt database (unique email, not-null password_hash, no google_sub)
+        with mig_engine.begin() as conn:
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE users (
+                        id VARCHAR(36) NOT NULL PRIMARY KEY,
+                        email VARCHAR(255) NOT NULL UNIQUE,
+                        password_hash VARCHAR(255) NOT NULL,
+                        role VARCHAR(50) NOT NULL,
+                        is_active BOOLEAN NOT NULL DEFAULT 1,
+                        created_at DATETIME NOT NULL
+                    )
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO users (id, email, password_hash, role, is_active, created_at) "
+                    "VALUES ('legacy-u1', 'shared@gmail.com', 'pbkdf2$hash', 'learner', 1, '2026-01-01 00:00:00')"
+                )
+            )
+        Base.metadata.create_all(bind=mig_engine)
+        with mig_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO conversations (id, user_id, title, created_at) "
+                    "VALUES ('legacy-conv-1', 'legacy-u1', 'Pre-Google Session', '2026-01-01 00:05:00')"
+                )
+            )
+
+        run_migrations(mig_engine)
+        insp = inspect(mig_engine)
+        col_names = {c["name"] for c in insp.get_columns("users")}
+        assert {"google_sub", "full_name", "picture_url", "last_login_at"}.issubset(col_names)
+
+        # Verify legacy user + conversation preserved AND verified Google user with same email does NOT auto-merge
+        from sqlalchemy.orm import sessionmaker
+
+        LocalSess = sessionmaker(bind=mig_engine, autoflush=False, autocommit=False)
+        s = LocalSess()
+        google_user, created = upsert_google_user(
+            s,
+            {
+                "sub": "google-sub-fresh-999",
+                "email": "shared@gmail.com",
+                "email_verified": True,
+                "full_name": "Real Google Owner",
+                "picture_url": "https://lh3.googleusercontent.com/a/real",
+            },
+            Settings(google_client_id="cid", google_client_secret="sec"),
+        )
+        s.commit()
+        assert created is True
+        assert google_user.id != "legacy-u1"
+        legacy_row = s.query(User).filter(User.id == "legacy-u1").first()
+        assert legacy_row is not None
+        assert legacy_row.google_sub is None
+        conv_owner = s.execute(text("SELECT user_id FROM conversations WHERE id='legacy-conv-1'")).scalar()
+        assert conv_owner == "legacy-u1"
+        s.close()
+    finally:
+        mig_engine.dispose()
+        if mig_db_path.exists():
+            mig_db_path.unlink()

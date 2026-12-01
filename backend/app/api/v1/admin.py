@@ -62,9 +62,13 @@ def list_users(
             {
                 "id": u.id,
                 "email": u.email,
+                "full_name": u.full_name,
+                "picture_url": u.picture_url,
+                "auth_provider": "google" if u.google_sub else "legacy",
                 "role": u.role,
                 "is_active": u.is_active,
                 "created_at": u.created_at,
+                "last_login_at": u.last_login_at,
             }
             for u in users
         ]
@@ -226,6 +230,7 @@ def service_monitoring(
             "version": settings.app_version,
             "environment": settings.environment,
             "ai_provider_configured": bool(settings.effective_api_key),
+            "google_oauth_configured": settings.google_oauth_configured,
             "database_backend": (
                 "postgresql" if settings.database_url.startswith("postgresql") else "sqlite"
             ),

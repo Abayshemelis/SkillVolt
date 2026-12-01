@@ -53,7 +53,10 @@ def get_dashboard(current_user: User = Depends(get_current_user), db: Session = 
         "user": {
             "id": current_user.id,
             "email": current_user.email,
+            "full_name": current_user.full_name,
+            "picture_url": current_user.picture_url,
             "role": current_user.role,
+            "last_login_at": current_user.last_login_at,
         },
         "stats": {
             "completed_topics": completed_count,

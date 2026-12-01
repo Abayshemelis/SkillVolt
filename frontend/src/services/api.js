@@ -2,14 +2,30 @@ const API_BASE = "/api/v1";
 const SESSION_IDLE_MS = 30 * 60 * 1000;
 const SESSION_ID_KEY = "skillvolt_session_id";
 const SESSION_TS_KEY = "skillvolt_session_last_at";
+const CSRF_COOKIE_NAME = "skillvolt_csrf";
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-export function getToken() {
-  return localStorage.getItem("skillvolt_token");
+// Purge any legacy client-side auth tokens stored before cookie-session migration
+try {
+  localStorage.removeItem("skillvolt_token");
+} catch {}
+
+let unauthorizedHandler = null;
+
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = typeof handler === "function" ? handler : null;
+}
+
+export function getCsrfToken() {
+  if (typeof document === "undefined") return "";
+  const escaped = CSRF_COOKIE_NAME.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${escaped}=([^;]*)`));
+  return match ? decodeURIComponent(match[1]) : "";
 }
 
 /**
- * Shared browser session ID stored in localStorage so multiple open tabs
- * in the same browser share one active session until 30 minutes of inactivity.
+ * Shared browser activity session ID (non-sensitive analytics identifier)
+ * shared across tabs until 30 minutes of inactivity.
  */
 export function getOrCreateSessionId() {
   try {
@@ -39,23 +55,18 @@ export function clearSessionId() {
   } catch {}
 }
 
-export function setToken(token) {
-  if (token) {
-    localStorage.setItem("skillvolt_token", token);
-  } else {
-    localStorage.removeItem("skillvolt_token");
-  }
-}
-
 async function request(path, options = {}) {
-  const token = getToken();
+  const method = (options.method || "GET").toUpperCase();
   const sessionId = getOrCreateSessionId();
   const headers = { ...(options.headers || {}) };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
   if (sessionId) {
     headers["X-Session-Id"] = sessionId;
+  }
+  if (MUTATING_METHODS.has(method)) {
+    const csrf = getCsrfToken();
+    if (csrf) {
+      headers["X-CSRF-Token"] = csrf;
+    }
   }
   if (!(options.body instanceof FormData) && !headers["Content-Type"]) {
     headers["Content-Type"] = "application/json";
@@ -63,8 +74,14 @@ async function request(path, options = {}) {
 
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
+    method,
     headers,
+    credentials: "include",
   });
+
+  if (res.status === 401 && !options.skipUnauthorizedHandler) {
+    unauthorizedHandler?.(path);
+  }
 
   if (res.status === 204) {
     return null;
@@ -78,13 +95,38 @@ async function request(path, options = {}) {
         : Array.isArray(data.detail)
           ? data.detail.map((d) => d.msg).join(", ")
           : "Something went wrong. Please try again.";
-    throw new Error(detail);
+    const err = new Error(detail);
+    err.status = res.status;
+    throw err;
   }
   return data;
 }
 
 export const api = {
-  getLanguages: () => request("/languages"),
+  getGoogleAuthConfig: () =>
+    request("/auth/google/config", { skipUnauthorizedHandler: true }),
+  getGoogleLoginUrl: (nextPath = "/dashboard") =>
+    `${API_BASE}/auth/google/login?next=${encodeURIComponent(nextPath || "/dashboard")}`,
+  getSession: () => request("/auth/session", { skipUnauthorizedHandler: true }),
+  logout: async () => {
+    const sessionId = (() => {
+      try {
+        return localStorage.getItem(SESSION_ID_KEY);
+      } catch {
+        return null;
+      }
+    })();
+    try {
+      await request("/auth/logout", {
+        method: "POST",
+        headers: sessionId ? { "X-Session-Id": sessionId } : {},
+        skipUnauthorizedHandler: true,
+      });
+    } finally {
+      clearSessionId();
+    }
+  },
+  getLanguages: () => request("/languages", { skipUnauthorizedHandler: true }),
   chat: (payload) =>
     request("/assistant/chat", {
       method: "POST",
@@ -106,16 +148,6 @@ export const api = {
     request("/assistant/feedback", {
       method: "POST",
       body: JSON.stringify(payload),
-    }),
-  register: (email, password) =>
-    request("/auth/register", {
-      method: "POST",
-      body: JSON.stringify({ email, password }),
-    }),
-  login: (email, password) =>
-    request("/auth/login", {
-      method: "POST",
-      body: JSON.stringify({ email, password }),
     }),
   getMe: () => request("/users/me"),
   getPreferences: () => request("/users/preferences"),
@@ -172,6 +204,7 @@ export const api = {
   trackEvent: (eventType, featureName, languageCode = null, metadata = null) =>
     request("/analytics/events", {
       method: "POST",
+      skipUnauthorizedHandler: true,
       body: JSON.stringify({
         event_type: eventType,
         feature_name: featureName,
@@ -183,21 +216,26 @@ export const api = {
   heartbeatSession: (languageCode = null) =>
     request("/analytics/session/heartbeat", {
       method: "POST",
+      skipUnauthorizedHandler: true,
       body: JSON.stringify({
         session_id: getOrCreateSessionId(),
         language_code: languageCode,
       }),
     }).catch(() => null),
   endSession: () => {
-    const token = getToken();
-    const sessionId = localStorage.getItem(SESSION_ID_KEY);
+    let sessionId = null;
+    try {
+      sessionId = localStorage.getItem(SESSION_ID_KEY);
+    } catch {}
     if (!sessionId) return Promise.resolve(null);
     const headers = { "Content-Type": "application/json", "X-Session-Id": sessionId };
-    if (token) headers.Authorization = `Bearer ${token}`;
+    const csrf = getCsrfToken();
+    if (csrf) headers["X-CSRF-Token"] = csrf;
     clearSessionId();
     return fetch(`${API_BASE}/analytics/session/end`, {
       method: "POST",
       headers,
+      credentials: "include",
       body: JSON.stringify({ session_id: sessionId }),
       keepalive: true,
     }).catch(() => null);
@@ -250,10 +288,12 @@ export const api = {
       params.set("start_date", startDate);
       params.set("end_date", endDate);
     }
-    const token = getToken();
     const res = await fetch(`${API_BASE}/admin/analytics/export?${params.toString()}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      credentials: "include",
     });
+    if (res.status === 401) {
+      unauthorizedHandler?.("/admin/analytics/export");
+    }
     if (!res.ok) {
       throw new Error("Could not export analytics CSV.");
     }
@@ -267,11 +307,12 @@ export const api = {
     link.remove();
     URL.revokeObjectURL(url);
   },
-  getContactInfo: () => request("/contact/info"),
+  getContactInfo: () =>
+    request("/contact/info", { skipUnauthorizedHandler: true }),
   submitContact: (payload) =>
     request("/contact", {
       method: "POST",
       body: JSON.stringify(payload),
+      skipUnauthorizedHandler: true,
     }),
 };
-

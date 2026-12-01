@@ -50,18 +50,14 @@ def _b64url_decode(data: str) -> bytes:
     return base64.urlsafe_b64decode(data + padding)
 
 
-def create_access_token(subject: str, role: str = "learner", expires_minutes: Optional[int] = None) -> str:
-    """Create an HS256 JWT token."""
+def hash_token(raw_token: str) -> str:
+    """Return hex SHA-256 hash of a session or CSRF token for safe storage."""
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def _sign_json_token(payload: Dict[str, Any]) -> str:
     settings = get_settings()
-    exp_minutes = expires_minutes or settings.access_token_expire_minutes
-    now = int(time.time())
     header = {"alg": "HS256", "typ": "JWT"}
-    payload = {
-        "sub": subject,
-        "role": role,
-        "iat": now,
-        "exp": now + exp_minutes * 60,
-    }
     signing_input = (
         f"{_b64url_encode(json.dumps(header, separators=(',', ':')).encode('utf-8'))}."
         f"{_b64url_encode(json.dumps(payload, separators=(',', ':')).encode('utf-8'))}"
@@ -74,29 +70,81 @@ def create_access_token(subject: str, role: str = "learner", expires_minutes: Op
     return f"{signing_input}.{_b64url_encode(signature)}"
 
 
-def decode_access_token(token: str) -> Dict[str, Any]:
-    """Decode and verify an HS256 JWT token."""
+def _verify_json_token(token: str) -> Dict[str, Any]:
     settings = get_settings()
+    header_b64, payload_b64, sig_b64 = token.split(".")
+    signing_input = f"{header_b64}.{payload_b64}"
+    expected_sig = hmac.new(
+        settings.secret_key.encode("utf-8"),
+        signing_input.encode("utf-8"),
+        hashlib.sha256,
+    ).digest()
+    actual_sig = _b64url_decode(sig_b64)
+    if not hmac.compare_digest(expected_sig, actual_sig):
+        raise ValueError("Invalid token signature")
+    payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
+    if int(payload.get("exp", 0)) < int(time.time()):
+        raise ValueError("Token expired")
+    return payload
+
+
+def create_access_token(
+    subject: str,
+    role: str = "learner",
+    expires_minutes: Optional[int] = None,
+    jti: Optional[str] = None,
+) -> str:
+    """Create an HS256 session JWT bound to a server-side AuthSession id (jti)."""
+    settings = get_settings()
+    exp_minutes = expires_minutes or settings.access_token_expire_minutes
+    now = int(time.time())
+    payload = {
+        "sub": subject,
+        "role": role,
+        "jti": jti or secrets.token_hex(16),
+        "typ": "session",
+        "iat": now,
+        "exp": now + exp_minutes * 60,
+    }
+    return _sign_json_token(payload)
+
+
+def decode_access_token(token: str) -> Dict[str, Any]:
+    """Decode and verify an HS256 session JWT token."""
     try:
-        header_b64, payload_b64, sig_b64 = token.split(".")
-        signing_input = f"{header_b64}.{payload_b64}"
-        expected_sig = hmac.new(
-            settings.secret_key.encode("utf-8"),
-            signing_input.encode("utf-8"),
-            hashlib.sha256,
-        ).digest()
-        actual_sig = _b64url_decode(sig_b64)
-        if not hmac.compare_digest(expected_sig, actual_sig):
-            raise ValueError("Invalid token signature")
-        payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
-        if payload.get("exp", 0) < int(time.time()):
-            raise ValueError("Token expired")
+        payload = _verify_json_token(token)
+        token_type = payload.get("typ")
+        if token_type not in (None, "session"):
+            raise ValueError("Unexpected token purpose")
         return payload
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired authentication token.",
         ) from exc
+
+
+def sign_oauth_tx_cookie(data: Dict[str, Any], max_age_seconds: int = 600) -> str:
+    """Sign transient OAuth PKCE/state/nonce transaction metadata for HttpOnly storage."""
+    now = int(time.time())
+    payload = {
+        **data,
+        "typ": "oauth_tx",
+        "iat": now,
+        "exp": now + max_age_seconds,
+    }
+    return _sign_json_token(payload)
+
+
+def verify_oauth_tx_cookie(token: str) -> Dict[str, Any]:
+    """Verify and return transient OAuth transaction metadata."""
+    try:
+        payload = _verify_json_token(token)
+        if payload.get("typ") != "oauth_tx":
+            raise ValueError("Invalid transaction token type")
+        return payload
+    except Exception as exc:
+        raise ValueError("Invalid or expired OAuth transaction state.") from exc
 
 
 class InMemoryRateLimiter:

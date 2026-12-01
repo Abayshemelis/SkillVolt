@@ -4,7 +4,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.api.v1.deps import get_current_user, get_optional_user
+from app.api.v1.deps import get_current_user
 from app.db.database import get_db
 from app.db.models import EducationalResource, LearningProgress, QuizAttempt, User
 from app.schemas import ProgressUpdateRequest, QuizAttemptRequest
@@ -15,7 +15,10 @@ router = APIRouter(tags=["Learning & Assessment"])
 
 
 @router.get("/topics")
-def list_topics(db: Session = Depends(get_db)):
+def list_topics(
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     extras = [
         {
             "topic_id": r.topic_id,
@@ -84,7 +87,7 @@ def update_progress(
 
 
 @router.get("/quizzes")
-def list_quizzes():
+def list_quizzes(_current_user: User = Depends(get_current_user)):
     return {"quizzes": get_quizzes()}
 
 
@@ -93,7 +96,7 @@ def submit_quiz_attempt(
     quiz_id: str,
     payload: QuizAttemptRequest,
     x_session_id: Optional[str] = Header(default=None, alias="X-Session-Id"),
-    current_user: Optional[User] = Depends(get_optional_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     result = evaluate_quiz_attempt(quiz_id, payload.submitted_answer)
@@ -101,13 +104,13 @@ def submit_quiz_attempt(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quiz not found.")
 
     attempt = QuizAttempt(
-        user_id=current_user.id if current_user else None,
+        user_id=current_user.id,
         quiz_id=quiz_id,
         submitted_answer=payload.submitted_answer,
         score=result["score"],
     )
     db.add(attempt)
-    uid = current_user.id if current_user else None
+    uid = current_user.id
     record_event(
         db,
         event_type="QuizAttempted",

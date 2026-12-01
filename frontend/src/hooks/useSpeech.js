@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, getOrCreateSessionId, getToken } from "../services/api";
+import { api, getCsrfToken, getOrCreateSessionId } from "../services/api";
 import { prepareTextForSpeech } from "../utils/speechText";
 
 const LOCALE_MAP = {
@@ -378,13 +378,14 @@ export function useSpeech(languageCode) {
       try {
         setSpeakingId(id);
         const headers = { "Content-Type": "application/json" };
-        const token = getToken();
+        const csrf = getCsrfToken();
         const sessionId = getOrCreateSessionId();
-        if (token) headers.Authorization = `Bearer ${token}`;
+        if (csrf) headers["X-CSRF-Token"] = csrf;
         if (sessionId) headers["X-Session-Id"] = sessionId;
         const res = await fetch("/api/v1/assistant/tts", {
           method: "POST",
           headers,
+          credentials: "include",
           body: JSON.stringify({ text, language: languageCode }),
         });
         if (!res.ok) {

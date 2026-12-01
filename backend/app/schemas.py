@@ -30,10 +30,19 @@ class TokenResponse(BaseModel):
 
 class UserResponse(BaseModel):
     id: str
+    google_sub: Optional[str] = None
     email: str
+    full_name: Optional[str] = None
+    picture_url: Optional[str] = None
     role: str
     is_active: bool = True
     created_at: datetime
+    last_login_at: Optional[datetime] = None
+
+
+class SessionStatusResponse(BaseModel):
+    authenticated: bool
+    user: Optional[UserResponse] = None
 
 
 class PreferencesUpdate(BaseModel):

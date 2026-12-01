@@ -1,7 +1,7 @@
 """Application configuration loaded from environment variables."""
 
 from functools import lru_cache
-from typing import List
+from typing import List, Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -44,9 +44,23 @@ class Settings(BaseSettings):
     environment: str = "development"
     app_timezone: str = "Africa/Addis_Ababa"
 
-    # Bootstrap admin account (optional). On startup, creates/promotes this user.
+    # Optional Google admin assignment (promoted ONLY after verified Google OIDC sign-in)
     admin_email: str = ""
-    admin_password: str = ""
+    admin_google_sub: str = ""
+    admin_password: str = ""  # Legacy field retained only for env backwards compatibility
+
+    # Google OAuth 2.0 / OpenID Connect configuration
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    google_redirect_uri: str = ""
+    frontend_url: str = "http://localhost:5173"
+
+    # Session & CSRF cookie settings
+    session_cookie_name: str = "skillvolt_session"
+    csrf_cookie_name: str = "skillvolt_csrf"
+    oauth_tx_cookie_name: str = "skillvolt_oauth_tx"
+    session_cookie_samesite: str = "lax"
+    session_cookie_secure: Optional[bool] = None
 
     # Public contact details (optional — left blank unless explicitly configured)
     contact_email: str = ""
@@ -77,6 +91,19 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.environment.lower() == "production"
+
+    @property
+    def google_oauth_configured(self) -> bool:
+        return bool(self.google_client_id.strip() and self.google_client_secret.strip())
+
+    @property
+    def effective_frontend_url(self) -> str:
+        return (self.frontend_url or "").strip().rstrip("/")
+
+    def cookie_secure_for_request(self, is_https: bool = False) -> bool:
+        if self.session_cookie_secure is not None:
+            return bool(self.session_cookie_secure)
+        return bool(self.is_production or is_https)
 
     @property
     def asr_language_list(self) -> List[str]:

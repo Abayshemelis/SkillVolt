@@ -32,7 +32,13 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    cors_origins = settings.cors_origin_list
+    cors_origins = list(settings.cors_origin_list)
+    if (
+        settings.effective_frontend_url
+        and cors_origins != ["*"]
+        and settings.effective_frontend_url not in cors_origins
+    ):
+        cors_origins.append(settings.effective_frontend_url)
     allow_credentials = True
     # Browsers reject Allow-Credentials with wildcard origins
     if cors_origins == ["*"]:
@@ -69,6 +75,7 @@ def create_app() -> FastAPI:
             "ai_provider": llm["provider"],
             "ai_model": llm["model"] if llm["api_key"] else None,
             "ai_provider_configured": bool(llm["api_key"]),
+            "google_oauth_configured": settings.google_oauth_configured,
         }
 
     # Serve built React frontend in single-service deployments (e.g. Render)

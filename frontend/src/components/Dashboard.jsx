@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Compass,
   Loader2,
+  LogOut,
   Menu,
   MessageSquare,
   RefreshCw,
@@ -59,6 +60,7 @@ export default function Dashboard({
   onOpenLearn,
   onOpenTopics,
   onResumeConversation,
+  onLogout,
   theme = "light",
   onToggleTheme,
 }) {
@@ -112,7 +114,8 @@ export default function Dashboard({
     }
   };
 
-  const learnerName = formatLearnerName(data?.user?.email);
+  const learnerName = data?.user?.full_name || formatLearnerName(data?.user?.email);
+  const pictureUrl = data?.user?.picture_url || null;
   const stats = data?.stats || {};
   const completedTopics = Number(stats.completed_topics || 0);
   const trackedTopics = Number(stats.tracked_topics || 0);
@@ -176,6 +179,17 @@ export default function Dashboard({
               <MessageSquare className="w-4 h-4" />
               <span>{isAm ? "ተማር" : "Ask Tutor"}</span>
             </button>
+            {onLogout && (
+              <button
+                type="button"
+                onClick={onLogout}
+                title={isAm ? "ውጣ" : "Sign out"}
+                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>{isAm ? "ውጣ" : "Sign out"}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
@@ -251,21 +265,31 @@ export default function Dashboard({
 
             {data?.user?.email && (
               <div
-                className={`mx-4 mt-4 p-3 rounded-2xl border ${
+                className={`mx-4 mt-4 p-3 rounded-2xl border flex items-center gap-2.5 ${
                   isDark
                     ? "bg-[#191919] border-[#2a2a2a]"
                     : "bg-slate-50 border-slate-200"
                 }`}
               >
-                <div className="text-xs font-semibold truncate">
-                  {learnerName || data.user.email}
-                </div>
-                <div
-                  className={`text-[11px] truncate mt-0.5 ${
-                    isDark ? "text-zinc-400" : "text-slate-500"
-                  }`}
-                >
-                  {data.user.email}
+                {pictureUrl && (
+                  <img
+                    src={pictureUrl}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    className="w-8 h-8 rounded-full object-cover shrink-0 border border-slate-200"
+                  />
+                )}
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold truncate">
+                    {learnerName || data.user.email}
+                  </div>
+                  <div
+                    className={`text-[11px] truncate mt-0.5 ${
+                      isDark ? "text-zinc-400" : "text-slate-500"
+                    }`}
+                  >
+                    {data.user.email}
+                  </div>
                 </div>
               </div>
             )}
@@ -348,7 +372,7 @@ export default function Dashboard({
             </div>
 
             <div
-              className={`p-4 border-t ${
+              className={`p-4 border-t space-y-2 ${
                 isDark
                   ? "border-[#262626] bg-[#141414]"
                   : "border-slate-100 bg-slate-50/70"
@@ -365,6 +389,23 @@ export default function Dashboard({
                 <MessageSquare className="w-4 h-4" />
                 <span>{isAm ? "AI መምህርን ጠይቅ" : "Ask AI Tutor"}</span>
               </button>
+              {onLogout && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onLogout();
+                  }}
+                  className={`w-full inline-flex items-center justify-center gap-2 text-sm font-semibold px-4 py-2.5 rounded-2xl border transition ${
+                    isDark
+                      ? "border-rose-500/30 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25"
+                      : "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                  }`}
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span>{isAm ? "ውጣ" : "Sign out"}</span>
+                </button>
+              )}
             </div>
           </nav>
         </div>
@@ -384,8 +425,8 @@ export default function Dashboard({
               </div>
               <p className="text-sm text-slate-600">
                 {isAm
-                  ? "የግል የመማር ታሪክዎን ለማየት በSkillVolt መለያዎ ይግቡ።"
-                  : "Sign in through the SkillVolt Tutor to view your saved progress, quiz scores, and conversations."}
+                  ? "የግል የመማር ታሪክዎን ለማየት በGoogle መለያዎ ይግቡ።"
+                  : "Sign in with your Google account to view your saved progress, quiz scores, and conversations."}
               </p>
               <div className="flex flex-wrap justify-center gap-2.5">
                 <button

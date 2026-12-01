@@ -30,7 +30,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { api, setToken } from "../services/api";
+import { api } from "../services/api";
 import { useSpeech } from "../hooks/useSpeech";
 import { useTextEditor } from "../hooks/useTextEditor";
 import { getTranslations } from "../i18n/translations";
@@ -54,8 +54,8 @@ export default function LearningInterface({
   onOpenTopics,
   onOpenDashboard,
   onOpenAdmin,
+  onLogout,
   user,
-  onUserChange,
   theme = "light",
   onToggleTheme,
 }) {
@@ -68,11 +68,6 @@ export default function LearningInterface({
   const [conversations, setConversations] = useState([]);
   const [selectedImage, setSelectedImage] = useState(null);
   const [imagePreview, setImagePreview] = useState("");
-  const [showAuthModal, setShowAuthModal] = useState(false);
-  const [authMode, setAuthMode] = useState("login");
-  const [authEmail, setAuthEmail] = useState("");
-  const [authPassword, setAuthPassword] = useState("");
-  const [authError, setAuthError] = useState("");
   const [feedbackSent, setFeedbackSent] = useState({});
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [copiedMsgId, setCopiedMsgId] = useState(null);
@@ -444,30 +439,14 @@ export default function LearningInterface({
     }
   };
 
-  const handleAuthSubmit = async (e) => {
-    e.preventDefault();
-    setAuthError("");
-    try {
-      const res =
-        authMode === "register"
-          ? await api.register(authEmail, authPassword)
-          : await api.login(authEmail, authPassword);
-      setToken(res.access_token);
-      const me = await api.getMe();
-      onUserChange(me);
-      setShowAuthModal(false);
-      setAuthEmail("");
-      setAuthPassword("");
-    } catch (err) {
-      setAuthError(err.message);
-    }
-  };
-
-  const handleLogout = () => {
-    api.endSession();
-    setToken(null);
-    onUserChange(null);
+  const handleLogout = async () => {
     handleNewChat();
+    if (onLogout) {
+      await onLogout();
+    } else {
+      await api.logout();
+      window.location.assign("/login");
+    }
   };
 
   const handleFeedback = async (messageId, rating) => {
@@ -624,16 +603,26 @@ export default function LearningInterface({
         <div className="p-3 border-t border-slate-200">
           {user ? (
             <div className="flex items-center justify-between gap-2 px-2 py-1.5">
-              <span className="text-xs font-medium text-slate-700 truncate">
-                {user.email}
-              </span>
+              <div className="flex items-center gap-2 min-w-0">
+                {user.picture_url && (
+                  <img
+                    src={user.picture_url}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    className="w-6 h-6 rounded-full object-cover shrink-0 border border-slate-200"
+                  />
+                )}
+                <span className="text-xs font-medium text-slate-700 truncate">
+                  {user.full_name || user.email}
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => {
-                  handleLogout();
                   closeIfDrawer();
+                  handleLogout();
                 }}
-                className="text-xs text-slate-500 hover:text-rose-600 flex items-center gap-1"
+                className="text-xs text-slate-500 hover:text-rose-600 flex items-center gap-1 shrink-0"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 {t.signOut}
@@ -644,11 +633,11 @@ export default function LearningInterface({
               type="button"
               onClick={() => {
                 closeIfDrawer();
-                setShowAuthModal(true);
+                window.location.assign(api.getGoogleLoginUrl("/learn"));
               }}
               className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-sm font-medium text-slate-700 transition"
             >
-              <LogIn className="w-4 h-4 text-emerald-600" />
+              <LogIn className="w-4 h-4 text-[#4F46E5]" />
               {t.signInRegister}
             </button>
           )}
@@ -816,8 +805,8 @@ export default function LearningInterface({
             ) : (
               <button
                 type="button"
-                onClick={() => setShowAuthModal(true)}
-                className="p-2 rounded-lg text-emerald-600 hover:bg-emerald-50 transition"
+                onClick={() => window.location.assign(api.getGoogleLoginUrl("/learn"))}
+                className="p-2 rounded-lg text-[#4F46E5] hover:bg-indigo-50 transition"
                 title={t.signInRegister}
               >
                 <LogIn className="w-4 h-4" />
@@ -1500,84 +1489,6 @@ export default function LearningInterface({
       </div>
 
       <ShareModal text={shareText} onClose={() => setShareText("")} />
-
-      {/* Optional Sign-In / Register Modal */}
-      {showAuthModal && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-200">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-bold text-lg text-slate-900">
-                {authMode === "login"
-                  ? isAm
-                    ? "ወደ SkillVolt ይግቡ"
-                    : "Sign in to SkillVolt"
-                  : isAm
-                    ? "አዲስ መለያ ይፍጠሩ"
-                    : "Create SkillVolt Account"}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowAuthModal(false)}
-                className="text-slate-400 hover:text-slate-600"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {authError && (
-              <div className="mb-3 p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs">
-                {authError}
-              </div>
-            )}
-
-            <form onSubmit={handleAuthSubmit} className="space-y-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  Email
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={authEmail}
-                  onChange={(e) => setAuthEmail(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  Password
-                </label>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={authPassword}
-                  onChange={(e) => setAuthPassword(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-              <button
-                type="submit"
-                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 rounded-xl text-sm transition"
-              >
-                {authMode === "login" ? "Sign in" : "Create Account"}
-              </button>
-            </form>
-
-            <button
-              type="button"
-              onClick={() =>
-                setAuthMode(authMode === "login" ? "register" : "login")
-              }
-              className="mt-4 w-full text-center text-xs text-emerald-700 hover:underline"
-            >
-              {authMode === "login"
-                ? "Need an account? Register here"
-                : "Already have an account? Sign in"}
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
