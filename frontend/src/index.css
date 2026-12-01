@@ -39,6 +39,11 @@ html.theme-espresso .bg-white\/80 {
   background-color: rgba(26, 26, 26, 0.94);
 }
 
+html.theme-espresso header {
+  background-color: rgba(17, 17, 17, 0.96);
+  border-color: #262626;
+}
+
 html.theme-espresso .bg-slate-100,
 html.theme-espresso .hover\:bg-slate-100:hover {
   background-color: #242424;
