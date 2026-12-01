@@ -174,3 +174,26 @@ class AnalyticsEvent(Base):
         DateTime(timezone=True), default=_utcnow, nullable=False, index=True
     )
 
+
+
+class ContactMessage(Base):
+    """Persisted public contact-us inquiries and feedback submissions."""
+
+    __tablename__ = "contact_messages"
+    __table_args__ = (
+        Index("ix_contact_messages_email_created", "email", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    full_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    subject: Mapped[str] = mapped_column(String(200), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    ip_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="new", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, nullable=False, index=True
+    )

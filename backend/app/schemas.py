@@ -109,3 +109,57 @@ class TTSRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=4000)
     language: str = Field(default="en", max_length=20)
 
+
+
+class ContactMessageRequest(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=120)
+    email: str = Field(..., min_length=5, max_length=255)
+    subject: str = Field(..., min_length=3, max_length=200)
+    message: str = Field(..., min_length=10, max_length=4000)
+    website: Optional[str] = Field(default="", max_length=200)
+
+    @field_validator("full_name", "subject", "message")
+    @classmethod
+    def clean_text_fields(cls, v: str) -> str:
+        cleaned = v.replace("\x00", "").strip()
+        if not cleaned:
+            raise ValueError("This field cannot be blank.")
+        return cleaned
+
+    @field_validator("full_name")
+    @classmethod
+    def check_full_name_length(cls, v: str) -> str:
+        if len(v) < 2:
+            raise ValueError("Please enter your full name (at least 2 characters).")
+        return v
+
+    @field_validator("subject")
+    @classmethod
+    def check_subject_length(cls, v: str) -> str:
+        if len(v) < 3:
+            raise ValueError("Please enter a subject (at least 3 characters).")
+        return v
+
+    @field_validator("message")
+    @classmethod
+    def check_message_length(cls, v: str) -> str:
+        if len(v) < 10:
+            raise ValueError("Please enter a message (at least 10 characters).")
+        return v
+
+    @field_validator("email")
+    @classmethod
+    def validate_contact_email(cls, v: str) -> str:
+        import re
+
+        cleaned = v.strip().lower()
+        if not re.match(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$", cleaned):
+            raise ValueError("Please provide a valid email address.")
+        return cleaned
+
+
+class ContactSubmissionResponse(BaseModel):
+    id: str
+    status: str
+    message: str
+    created_at: datetime

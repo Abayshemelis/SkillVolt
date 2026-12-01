@@ -183,8 +183,11 @@ html.theme-espresso .border-indigo-200 {
   border-color: rgba(129, 140, 248, 0.4);
 }
 
-html.theme-espresso .text-indigo-700 {
-  color: #c7d2fe;
+html.theme-espresso .text-indigo-600,
+html.theme-espresso .hover\:text-indigo-600:hover,
+html.theme-espresso .text-indigo-700,
+html.theme-espresso .hover\:text-indigo-700:hover {
+  color: #a5b4fc;
 }
 
 html.theme-espresso .bg-rose-50,

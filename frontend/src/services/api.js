@@ -267,5 +267,11 @@ export const api = {
     link.remove();
     URL.revokeObjectURL(url);
   },
+  getContactInfo: () => request("/contact/info"),
+  submitContact: (payload) =>
+    request("/contact", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };
 

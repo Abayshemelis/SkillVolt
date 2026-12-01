@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
 import LandingPage from "./components/LandingPage";
+import AboutPage from "./components/AboutPage";
+import ContactPage from "./components/ContactPage";
 import LearningInterface from "./components/LearningInterface";
 import TopicsAndQuizzes from "./components/TopicsAndQuizzes";
 import Dashboard from "./components/Dashboard";
@@ -10,6 +12,8 @@ import { api } from "./services/api";
 // Map URL path <-> view name
 const PATH_TO_VIEW = {
   "/": "landing",
+  "/about": "about",
+  "/contact": "contact",
   "/learn": "learn",
   "/topics": "topics",
   "/dashboard": "dashboard",
@@ -18,12 +22,18 @@ const PATH_TO_VIEW = {
 const VIEW_TO_PATH = Object.fromEntries(
   Object.entries(PATH_TO_VIEW).map(([p, v]) => [v, p])
 );
-const KNOWN_VIEWS = new Set(Object.values(PATH_TO_VIEW));
 
 /** Resolve the initial view from the current browser URL. */
 function viewFromPath(pathname) {
   const clean = pathname.replace(/\/$/, "") || "/";
   return PATH_TO_VIEW[clean] ?? null; // null = unknown → 404
+}
+
+function buildFallbackContactInfo() {
+  const email = (import.meta.env.VITE_CONTACT_EMAIL || "").trim() || null;
+  const phone = (import.meta.env.VITE_CONTACT_PHONE || "").trim() || null;
+  const location = (import.meta.env.VITE_CONTACT_LOCATION || "").trim() || null;
+  return { email, phone, location, social_links: [] };
 }
 
 export default function App() {
@@ -38,6 +48,7 @@ export default function App() {
   const [initialQuestion, setInitialQuestion] = useState("");
   const [resumeConversationId, setResumeConversationId] = useState(null);
   const [languages, setLanguages] = useState([]);
+  const [contactInfo, setContactInfo] = useState(buildFallbackContactInfo);
   const [user, setUser] = useState(null);
   const [theme, setTheme] = useState(() => {
     try {
@@ -56,13 +67,28 @@ export default function App() {
 
   const toggleTheme = () => setTheme((prev) => (prev === "dark" ? "light" : "dark"));
 
-  // Sync view → URL
-  const setView = (nextView) => {
-    setViewRaw(nextView);
-    const path = VIEW_TO_PATH[nextView] ?? "/";
-    if (window.location.pathname !== path) {
-      window.history.pushState({ view: nextView }, "", path);
+  const scrollToTarget = (sectionId) => {
+    if (!sectionId) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
     }
+    setTimeout(() => {
+      const el = document.getElementById(sectionId);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }, 60);
+  };
+
+  // Sync view -> URL (with optional in-page section anchor)
+  const setView = (nextView, sectionId = null) => {
+    setViewRaw(nextView);
+    const basePath = VIEW_TO_PATH[nextView] ?? "/";
+    const fullTarget = sectionId ? `${basePath}#${sectionId}` : basePath;
+    if (`${window.location.pathname}${window.location.hash}` !== fullTarget) {
+      window.history.pushState({ view: nextView, sectionId }, "", fullTarget);
+    }
+    scrollToTarget(sectionId);
   };
 
   // Handle browser back/forward
@@ -70,15 +96,37 @@ export default function App() {
     const onPop = (e) => {
       const v = e.state?.view ?? viewFromPath(window.location.pathname) ?? "notfound";
       setViewRaw(v);
+      const hashId = window.location.hash ? window.location.hash.slice(1) : e.state?.sectionId;
+      scrollToTarget(hashId || null);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
   useEffect(() => {
+    if (window.location.hash) {
+      scrollToTarget(window.location.hash.slice(1));
+    }
+
     api
       .getLanguages()
       .then((res) => setLanguages(res.languages || []))
+      .catch(() => {});
+
+    api
+      .getContactInfo()
+      .then((info) => {
+        if (!info) return;
+        setContactInfo((prev) => ({
+          email: info.email || prev.email,
+          phone: info.phone || prev.phone,
+          location: info.location || prev.location,
+          social_links:
+            Array.isArray(info.social_links) && info.social_links.length > 0
+              ? info.social_links
+              : prev.social_links,
+        }));
+      })
       .catch(() => {});
 
     if (localStorage.getItem("skillvolt_token")) {
@@ -172,12 +220,46 @@ export default function App() {
     );
   }
 
+  if (view === "about") {
+    return (
+      <AboutPage
+        language={language}
+        onLanguageChange={handleLanguageChange}
+        languages={languages}
+        onNavigate={setView}
+        onStartLearning={handleStartLearning}
+        user={user}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        contactInfo={contactInfo}
+      />
+    );
+  }
+
+  if (view === "contact") {
+    return (
+      <ContactPage
+        language={language}
+        onLanguageChange={handleLanguageChange}
+        languages={languages}
+        onNavigate={setView}
+        onStartLearning={handleStartLearning}
+        user={user}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        contactInfo={contactInfo}
+      />
+    );
+  }
+
   if (view === "topics") {
     return (
       <TopicsAndQuizzes
         language={language}
         onBackHome={() => setView("landing")}
         onAskTopicQuestion={handleStartLearning}
+        onNavigate={setView}
+        contactInfo={contactInfo}
         theme={theme}
         onToggleTheme={toggleTheme}
       />
@@ -215,10 +297,12 @@ export default function App() {
       language={language}
       onLanguageChange={handleLanguageChange}
       onStartLearning={handleStartLearning}
+      onNavigate={setView}
       onOpenTopics={() => setView("topics")}
       onOpenDashboard={() => setView("dashboard")}
       onOpenAdmin={() => setView("admin")}
       languages={languages}
+      contactInfo={contactInfo}
       user={user}
       theme={theme}
       onToggleTheme={toggleTheme}

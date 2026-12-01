@@ -48,6 +48,16 @@ class Settings(BaseSettings):
     admin_email: str = ""
     admin_password: str = ""
 
+    # Public contact details (optional — left blank unless explicitly configured)
+    contact_email: str = ""
+    contact_phone: str = ""
+    contact_location: str = ""
+    social_github: str = ""
+    social_linkedin: str = ""
+    social_x: str = ""
+    social_youtube: str = ""
+    contact_rate_limit_per_minute: int = 5
+
     # Security & Rate Limiting
     secret_key: str = "skillvolt-dev-secret-change-in-production"
     access_token_expire_minutes: int = 60 * 24 * 7

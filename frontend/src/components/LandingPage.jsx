@@ -1,20 +1,16 @@
-import React, { useState } from "react";
+import React from "react";
 import { getTranslations } from "../i18n/translations";
-import ThemeToggle from "./ThemeToggle";
+import Footer from "./Footer";
+import PublicNavbar from "./PublicNavbar";
 import {
   ArrowRight,
   BookOpen,
   Globe,
   Image as ImageIcon,
-  LayoutDashboard,
-  Menu,
   MessageSquare,
   Mic,
-  Shield,
   Sparkles,
   Volume2,
-  X,
-  Zap,
 } from "lucide-react";
 
 const SAMPLE_QUESTIONS = [
@@ -48,170 +44,44 @@ export default function LandingPage({
   language,
   onLanguageChange,
   onStartLearning,
+  onNavigate,
   onOpenTopics,
   onOpenDashboard,
   onOpenAdmin,
   languages,
+  contactInfo = null,
   user,
   theme = "light",
   onToggleTheme,
 }) {
-  const isAm = language === "am";
   const t = getTranslations(language);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const navigateView = (nextView, sectionId = null) => {
+    if (onNavigate) {
+      onNavigate(nextView, sectionId);
+      return;
+    }
+    if (nextView === "topics") onOpenTopics?.();
+    else if (nextView === "dashboard") onOpenDashboard?.();
+    else if (nextView === "admin") onOpenAdmin?.();
+  };
 
   return (
-    <div className="min-h-screen overflow-x-hidden bg-gradient-to-b from-amber-50/70 via-white to-slate-50">
-      {/* Header */}
-      <header className="border-b border-slate-200/80 bg-white/85 backdrop-blur-sm sticky top-0 z-20">
-        <div className="max-w-6xl mx-auto px-3 sm:px-6 min-h-16 py-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm">
-              <Zap className="w-4 h-4 sm:w-5 sm:h-5" />
-            </div>
-            <div>
-              <span className="font-bold text-base sm:text-lg tracking-tight text-slate-900">
-                SkillVolt
-              </span>
-              <span className="hidden lg:inline-block ml-2 text-xs font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                AI Tech Tutor
-              </span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
-            <select
-              aria-label="Select explanation language"
-              value={language}
-              onChange={(e) => onLanguageChange(e.target.value)}
-              className="max-w-[82px] sm:max-w-[155px] lg:max-w-none truncate bg-slate-100 border border-slate-200 rounded-lg px-2 sm:px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            >
-              {(languages.length > 0
-                ? languages.filter((l) => l.is_active)
-                : [
-                    { code: "en", name: "English", native_name: "English" },
-                    { code: "am", name: "Amharic", native_name: "አማርኛ" },
-                    { code: "om", name: "Afaan Oromo", native_name: "Afaan Oromoo" },
-                    { code: "ti", name: "Tigrinya", native_name: "ትግርኛ" },
-                    { code: "so", name: "Somali", native_name: "Soomaali" },
-                    { code: "sid", name: "Sidama", native_name: "Sidaamu Afoo" },
-                  ]
-              ).map((l) => (
-                <option key={l.code} value={l.code}>
-                  {l.native_name === l.name
-                    ? l.name
-                    : `${l.native_name} (${l.name})`}
-                </option>
-              ))}
-            </select>
-            {onToggleTheme && (
-              <ThemeToggle theme={theme} onToggle={onToggleTheme} />
-            )}
-
-            <button
-              type="button"
-              onClick={onOpenTopics}
-              title={t.topicsQuizzes}
-              aria-label={t.topicsQuizzes}
-              className="hidden md:inline-flex items-center gap-1.5 text-sm font-medium text-slate-700 hover:text-emerald-700 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 transition whitespace-nowrap shrink-0"
-            >
-              <BookOpen className="w-4 h-4" />
-              <span>{t.topicsQuizzes}</span>
-            </button>
-            {user && (
-              <button
-                type="button"
-                onClick={onOpenDashboard}
-                title={t.dashboard}
-                aria-label={t.dashboard}
-                className="hidden md:inline-flex items-center gap-1.5 text-sm font-medium text-slate-700 hover:text-emerald-700 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 transition whitespace-nowrap shrink-0"
-              >
-                <LayoutDashboard className="w-4 h-4" />
-                <span>{t.dashboard}</span>
-              </button>
-            )}
-            {user?.role === "admin" && (
-              <button
-                type="button"
-                onClick={onOpenAdmin}
-                title="Admin"
-                aria-label="Admin"
-                className="hidden md:inline-flex items-center gap-1.5 text-sm font-medium text-slate-700 hover:text-emerald-700 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 transition whitespace-nowrap shrink-0"
-              >
-                <Shield className="w-4 h-4" />
-                <span>Admin</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => onStartLearning()}
-              className="inline-flex items-center gap-1 sm:gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl shadow-xs transition whitespace-nowrap shrink-0"
-            >
-              <span className="max-w-[96px] sm:max-w-none truncate">{t.startLearning}</span>
-              <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((v) => !v)}
-              aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
-              aria-expanded={mobileMenuOpen}
-              className="md:hidden p-2 rounded-lg text-slate-700 hover:bg-slate-100 transition shrink-0"
-            >
-              {mobileMenuOpen ? (
-                <X className="w-5 h-5" />
-              ) : (
-                <Menu className="w-5 h-5" />
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* Collapsible mobile / half-window nav menu */}
-        {mobileMenuOpen && (
-          <nav className="md:hidden border-t border-slate-200/80 bg-white px-3 py-2.5 space-y-1">
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                onOpenTopics();
-              }}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
-            >
-              <BookOpen className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>{t.topicsQuizzes}</span>
-            </button>
-            {user && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  onOpenDashboard();
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
-              >
-                <LayoutDashboard className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>{t.dashboard}</span>
-              </button>
-            )}
-            {user?.role === "admin" && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  onOpenAdmin();
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
-              >
-                <Shield className="w-4 h-4 text-amber-600 shrink-0" />
-                <span>Admin</span>
-              </button>
-            )}
-          </nav>
-        )}
-      </header>
+    <div className="min-h-screen flex flex-col overflow-x-hidden bg-gradient-to-b from-amber-50/70 via-white to-slate-50">
+      <PublicNavbar
+        activeView="landing"
+        language={language}
+        onLanguageChange={onLanguageChange}
+        languages={languages}
+        onNavigate={navigateView}
+        onStartLearning={onStartLearning}
+        user={user}
+        theme={theme}
+        onToggleTheme={onToggleTheme}
+      />
 
       {/* Hero */}
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-8 sm:pt-12 pb-14 sm:pb-20">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-8 sm:pt-12 pb-14 sm:pb-20">
         <div className="text-center max-w-3xl mx-auto">
           <div className="inline-flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-100/80 text-amber-900 text-xs sm:text-sm font-medium mb-5 sm:mb-6 border border-amber-200/80 max-w-full">
             <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
@@ -247,7 +117,10 @@ export default function LandingPage({
         </div>
 
         {/* How you can learn: Text, Voice, Screenshot */}
-        <section className="mt-12 sm:mt-16 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+        <section
+          id="features"
+          className="mt-12 sm:mt-16 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 scroll-mt-24"
+        >
           <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/90 shadow-xs">
             <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center mb-4">
               <MessageSquare className="w-5 h-5" />
@@ -326,7 +199,7 @@ export default function LandingPage({
         </section>
 
         {/* Supported & Planned Languages */}
-        <section className="mt-12 text-center">
+        <section id="languages" className="mt-12 text-center scroll-mt-24">
           <div className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 mb-4">
             <Globe className="w-4 h-4 text-emerald-600" />
             {t.supportedLanguagesTitle}
@@ -360,6 +233,13 @@ export default function LandingPage({
           </div>
         </section>
       </main>
+
+      <Footer
+        language={language}
+        onNavigate={navigateView}
+        onStartLearning={onStartLearning}
+        contactInfo={contactInfo}
+      />
     </div>
   );
 }

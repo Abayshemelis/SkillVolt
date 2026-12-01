@@ -1183,3 +1183,178 @@ def test_analytics_metrics_cohorts_features_languages_and_privacy(client: TestCl
     assert "text/csv" in csv_res.headers["content-type"]
     assert "skillvolt-analytics-weekly.csv" in csv_res.headers["content-disposition"]
     assert "DAU" in csv_res.text and "returning@skillvolt.et" in csv_res.text
+
+
+def test_contact_info_configuration_and_validation(client: TestClient, monkeypatch):
+    from app.api.v1 import contact as contact_api
+    from app.core.config import Settings
+
+    # Default when unconfigured: no invented contact details and no secrets exposed
+    monkeypatch.setattr(
+        contact_api,
+        "get_settings",
+        lambda: Settings(
+            contact_email="",
+            contact_phone="",
+            contact_location="",
+            social_github="",
+            social_linkedin="",
+            social_x="",
+            social_youtube="",
+        ),
+    )
+    default_info = client.get("/api/v1/contact/info")
+    assert default_info.status_code == 200
+    body = default_info.json()
+    assert body == {"email": None, "phone": None, "location": None, "social_links": []}
+    assert "secret" not in default_info.text.lower()
+
+    # Configured public contact info + unsafe URL filtering
+    monkeypatch.setattr(
+        contact_api,
+        "get_settings",
+        lambda: Settings(
+            contact_email="support@skillvolt.et",
+            contact_phone="+251-11-000-0000",
+            contact_location="Addis Ababa, Ethiopia",
+            social_github="https://github.com/Abayshemelis/SkillVolt",
+            social_x="javascript:alert(1)",
+        ),
+    )
+    cfg_info = client.get("/api/v1/contact/info")
+    assert cfg_info.status_code == 200
+    cfg_json = cfg_info.json()
+    assert cfg_json["email"] == "support@skillvolt.et"
+    assert cfg_json["phone"] == "+251-11-000-0000"
+    assert cfg_json["location"] == "Addis Ababa, Ethiopia"
+    assert cfg_json["social_links"] == [
+        {"id": "github", "label": "GitHub", "url": "https://github.com/Abayshemelis/SkillVolt"}
+    ]
+
+    # Validation checks on POST /api/v1/contact
+    invalid_payloads = [
+        {"full_name": "A", "email": "valid@skillvolt.et", "subject": "Hello", "message": "Valid length message here."},
+        {"full_name": "Abebe", "email": "invalid-email", "subject": "Hello", "message": "Valid length message here."},
+        {"full_name": "Abebe", "email": "valid@skillvolt.et", "subject": "Hi", "message": "Valid length message here."},
+        {"full_name": "Abebe", "email": "valid@skillvolt.et", "subject": "Hello", "message": "Too short"},
+    ]
+    for bad in invalid_payloads:
+        res = client.post("/api/v1/contact", json=bad)
+        assert res.status_code == 422
+
+
+def test_contact_submission_persistence_spam_duplicate_and_admin_access(client: TestClient):
+    from app.core.security import hash_password
+    from app.db.database import SessionLocal
+    from app.db.models import ContactMessage, User, UserPreference
+
+    # 1. Public visitor submission without logging in -> saved in DB
+    valid_payload = {
+        "full_name": "Selamawit Tadesse",
+        "email": "selam@example.com",
+        "subject": "Support for Tigrinya audio",
+        "message": "Could you add more practice quizzes for computer fundamentals?",
+        "website": "",
+    }
+    created = client.post("/api/v1/contact", json=valid_payload)
+    assert created.status_code == 201
+    created_data = created.json()
+    assert created_data["status"] == "new"
+    assert "id" in created_data and created_data["id"]
+
+    db = SessionLocal()
+    rows = db.query(ContactMessage).all()
+    assert len(rows) == 1
+    assert rows[0].full_name == "Selamawit Tadesse"
+    assert rows[0].email == "selam@example.com"
+    assert rows[0].ip_hash is not None
+    db.close()
+
+    # 2. Duplicate prevention within 5 minutes
+    dup = client.post("/api/v1/contact", json=valid_payload)
+    assert dup.status_code == 409
+
+    # 3. Honeypot bot submission rejected and not stored
+    bot = client.post(
+        "/api/v1/contact",
+        json={**valid_payload, "subject": "Bot subject", "website": "https://spam.example"},
+    )
+    assert bot.status_code == 400
+
+    # 4. Excessive links spam rejected and not stored
+    link_spam = client.post(
+        "/api/v1/contact",
+        json={
+            "full_name": "Spam Bot",
+            "email": "spam@example.com",
+            "subject": "Check links",
+            "message": "Visit https://a.com https://b.com https://c.com https://d.com right now!",
+            "website": "",
+        },
+    )
+    assert link_spam.status_code == 400
+
+    # 5. Rate limit enforcement on repeated submissions (limit = 5/min)
+    from app.core.security import rate_limiter
+
+    rate_limiter.reset()
+    for idx in range(1, 7):
+        res = client.post(
+            "/api/v1/contact",
+            json={
+                "full_name": f"Learner {idx}",
+                "email": f"learner{idx}@example.com",
+                "subject": f"Topic request {idx}",
+                "message": f"Looking for topic {idx} with Amharic examples please.",
+                "website": "",
+            },
+        )
+        if idx <= 5:
+            assert res.status_code == 201
+        else:
+            assert res.status_code == 429
+
+    # 6. Admin-only endpoint authorization
+    assert client.get("/api/v1/admin/contact-messages").status_code == 401
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={"email": "learner_contact@skillvolt.et", "password": "securepassword123"},
+    )
+    learner_headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+    assert client.get("/api/v1/admin/contact-messages", headers=learner_headers).status_code == 403
+
+    db = SessionLocal()
+    admin = User(
+        email="contact_admin@skillvolt.et",
+        password_hash=hash_password("adminpassword123"),
+        role="admin",
+        is_active=True,
+    )
+    db.add(admin)
+    db.flush()
+    db.add(UserPreference(user_id=admin.id))
+    db.commit()
+    db.close()
+
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "contact_admin@skillvolt.et", "password": "adminpassword123"},
+    )
+    admin_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    admin_list = client.get("/api/v1/admin/contact-messages", headers=admin_headers)
+    assert admin_list.status_code == 200
+    assert any(m["email"] == "selam@example.com" for m in admin_list.json()["messages"])
+
+
+def test_public_spa_routes_and_direct_refresh(client: TestClient):
+    from pathlib import Path
+
+    dist_index = Path(__file__).resolve().parents[2] / "frontend" / "dist" / "index.html"
+    if not dist_index.is_file():
+        pytest.skip("frontend/dist/index.html not built yet")
+
+    for route in ("/", "/about", "/contact", "/topics"):
+        res = client.get(route)
+        assert res.status_code == 200
+        assert "text/html" in res.headers["content-type"]
+        assert '<div id="root"></div>' in res.text

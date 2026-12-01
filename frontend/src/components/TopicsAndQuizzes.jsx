@@ -1,12 +1,15 @@
 import React, { useEffect, useState } from "react";
 import { ArrowLeft, BookOpen, CheckCircle2, ExternalLink, HelpCircle, MessageSquare } from "lucide-react";
 import { api } from "../services/api";
+import Footer from "./Footer";
 import ThemeToggle from "./ThemeToggle";
 
 export default function TopicsAndQuizzes({
   language,
   onBackHome,
   onAskTopicQuestion,
+  onNavigate,
+  contactInfo = null,
   theme = "light",
   onToggleTheme,
 }) {
@@ -38,7 +41,7 @@ export default function TopicsAndQuizzes({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen flex flex-col bg-slate-50">
       <header className="bg-white border-b border-slate-200 px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
         <button
           type="button"
@@ -58,7 +61,7 @@ export default function TopicsAndQuizzes({
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-10 space-y-12">
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-10 space-y-12">
         <section>
           <div className="flex items-center gap-2 mb-5">
             <BookOpen className="w-5 h-5 text-emerald-600" />
@@ -197,6 +200,18 @@ export default function TopicsAndQuizzes({
           </div>
         </section>
       </main>
+
+      <Footer
+        language={language}
+        onNavigate={
+          onNavigate ||
+          ((view) => {
+            if (view === "landing") onBackHome?.();
+          })
+        }
+        onStartLearning={() => onAskTopicQuestion?.("", language)}
+        contactInfo={contactInfo}
+      />
     </div>
   );
 }
