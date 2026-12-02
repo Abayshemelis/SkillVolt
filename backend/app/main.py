@@ -2,22 +2,198 @@
 
 from contextlib import asynccontextmanager
 import html
+import json
 from pathlib import Path
 import re
 from urllib.parse import urlparse
 from fastapi import FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.v1 import admin, analytics, assistant, auth, contact, conversations, dashboard, languages, learning, users
 from app.core.config import Settings, get_settings
 from app.db.database import init_db
 
-_PUBLIC_SEO_PATHS = frozenset({"/", "/about", "/contact"})
-_PUBLIC_CRAWLABLE_PATHS = frozenset({"/", "/about", "/contact", "/robots.txt", "/sitemap.xml"})
-_KNOWN_SPA_PATHS = frozenset({"/", "/about", "/contact", "/login", "/learn", "/topics", "/dashboard", "/admin"})
+_PUBLIC_SEO_PATHS = frozenset({"/", "/about", "/features", "/contact"})
+_PUBLIC_STATIC_ASSETS = frozenset({"/favicon.ico", "/favicon.svg", "/og-image.png"})
+_PUBLIC_CRAWLABLE_PATHS = _PUBLIC_SEO_PATHS | frozenset({"/robots.txt", "/sitemap.xml"}) | _PUBLIC_STATIC_ASSETS
+_KNOWN_SPA_PATHS = frozenset(
+    {"/", "/about", "/features", "/contact", "/login", "/learn", "/topics", "/dashboard", "/admin"}
+)
 _VALID_HOST_RE = re.compile(r"^[A-Za-z0-9.-]+(?::\d{1,5})?$")
+_RE_TITLE_TAG = re.compile(r"<title>.*?</title>\s*", re.IGNORECASE | re.DOTALL)
+_RE_META_DESC = re.compile(r'<meta\s+name=["\']description["\'][^>]*>\s*', re.IGNORECASE | re.DOTALL)
+_RE_META_ROBOTS = re.compile(r'<meta\s+name=["\']robots["\'][^>]*>\s*', re.IGNORECASE | re.DOTALL)
+
+_PUBLIC_PAGE_META = {
+    "/": {
+        "title": "SkillVolt — Multilingual AI-Powered Technology Learning",
+        "description": (
+            "Learn technology clearly in Amharic, English, Afaan Oromo, Tigrinya, Somali, "
+            "and Sidama through text, voice, and screenshots with SkillVolt."
+        ),
+        "schema_type": "WebPage",
+        "heading": "Learn technology through clear, friendly conversations",
+        "summary": (
+            "SkillVolt is a multilingual AI-powered technology learning platform supporting Amharic, "
+            "English, Afaan Oromo, Tigrinya, Somali, and Sidama via adaptive text explanations, "
+            "voice input, spoken audio playback, and screenshot error analysis."
+        ),
+    },
+    "/about": {
+        "title": "About SkillVolt — Multilingual AI Tech Learning Platform",
+        "description": (
+            "Discover SkillVolt's mission to remove language barriers in technology education "
+            "with accessible, interactive AI tutoring and Ethiopian language support."
+        ),
+        "schema_type": "AboutPage",
+        "heading": "Making technology learning accessible, interactive, and multilingual",
+        "summary": (
+            "SkillVolt empowers learners across Ethiopian and international languages with "
+            "adaptive explanations, voice interaction, and structured practice."
+        ),
+    },
+    "/features": {
+        "title": "SkillVolt Features — AI Tutor, Voice Input, TTS & Screenshot Help",
+        "description": (
+            "Explore SkillVolt features: adaptive Beginner-to-Advanced AI explanations, voice input, "
+            "read-aloud audio playback, screenshot analysis, quizzes, and 6-language support."
+        ),
+        "schema_type": "WebPage",
+        "heading": "Everything you need to learn technology in your language",
+        "summary": (
+            "Ask questions by typing, speaking, or uploading screenshots. Customize Beginner, "
+            "Intermediate, or Advanced depth and practice with interactive quizzes."
+        ),
+    },
+    "/contact": {
+        "title": "Contact SkillVolt — Team Support & Feedback",
+        "description": (
+            "Contact the SkillVolt team for learning support, language feedback, accessibility "
+            "questions, or educational partnerships."
+        ),
+        "schema_type": "ContactPage",
+        "heading": "Get in touch with the SkillVolt team",
+        "summary": (
+            "Send questions, multilingual feedback, or partnership inquiries directly to the "
+            "SkillVolt team using our public contact page."
+        ),
+    },
+}
+_PRIVATE_PAGE_TITLES = {
+    "/login": "Sign In — SkillVolt",
+    "/learn": "AI Tech Tutor — SkillVolt",
+    "/topics": "Topics & Quizzes — SkillVolt",
+    "/dashboard": "Learning Dashboard — SkillVolt",
+    "/admin": "Admin Workspace — SkillVolt",
+}
+
+
+def _build_public_json_ld(origin: str, path: str, title: str, desc: str, schema_type: str) -> str:
+    canonical_url = f"{origin}{path}"
+    data = {
+        "@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "EducationalOrganization",
+                "name": "SkillVolt",
+                "url": f"{origin}/",
+                "logo": f"{origin}/favicon.svg",
+                "description": "Multilingual AI-powered technology learning assistant.",
+            },
+            {
+                "@type": "WebSite",
+                "name": "SkillVolt",
+                "url": f"{origin}/",
+                "inLanguage": ["en", "am", "om", "ti", "so", "sid"],
+            },
+            {
+                "@type": schema_type,
+                "name": title,
+                "description": desc,
+                "url": canonical_url,
+                "isPartOf": {"@type": "WebSite", "url": f"{origin}/"},
+            },
+        ],
+    }
+    return json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
+
+
+def _render_spa_html(base_html: str, request: Request, norm_path: str, settings: Settings) -> str:
+    """Inject route-accurate SEO metadata on public pages and strict noindex directives on private routes."""
+    cleaned = _RE_TITLE_TAG.sub("", base_html)
+    cleaned = _RE_META_DESC.sub("", cleaned)
+    cleaned = _RE_META_ROBOTS.sub("", cleaned)
+
+    public_meta = _PUBLIC_PAGE_META.get(norm_path)
+    if public_meta:
+        origin = _resolve_canonical_origin(request, settings).rstrip("/")
+        canonical_url = f"{origin}{norm_path}"
+        title = public_meta["title"]
+        desc = public_meta["description"]
+        og_image = f"{origin}/og-image.png"
+        json_ld = _build_public_json_ld(
+            origin, norm_path, title, desc, public_meta["schema_type"]
+        )
+
+        verification_tag = ""
+        gsc_code = (settings.google_site_verification or "").strip()
+        if gsc_code:
+            verification_tag = (
+                f'\n    <meta name="google-site-verification" '
+                f'content="{html.escape(gsc_code, quote=True)}" />'
+            )
+
+        esc_title = html.escape(title, quote=True)
+        esc_desc = html.escape(desc, quote=True)
+        esc_url = html.escape(canonical_url, quote=True)
+        esc_img = html.escape(og_image, quote=True)
+
+        head_block = (
+            f"    <title>{esc_title}</title>\n"
+            f'    <meta name="description" content="{esc_desc}" />\n'
+            '    <meta name="robots" content="index, follow" />\n'
+            f'    <link rel="canonical" href="{esc_url}" />\n'
+            f'    <meta property="og:type" content="website" />\n'
+            f'    <meta property="og:site_name" content="SkillVolt" />\n'
+            f'    <meta property="og:title" content="{esc_title}" />\n'
+            f'    <meta property="og:description" content="{esc_desc}" />\n'
+            f'    <meta property="og:url" content="{esc_url}" />\n'
+            f'    <meta property="og:image" content="{esc_img}" />\n'
+            '    <meta property="og:image:alt" content="SkillVolt Multilingual AI Technology Learning Platform" />\n'
+            '    <meta name="twitter:card" content="summary_large_image" />\n'
+            f'    <meta name="twitter:title" content="{esc_title}" />\n'
+            f'    <meta name="twitter:description" content="{esc_desc}" />\n'
+            f'    <meta name="twitter:image" content="{esc_img}" />'
+            f"{verification_tag}\n"
+            f'    <script type="application/ld+json">{json_ld}</script>\n'
+        )
+        cleaned = cleaned.replace("</head>", f"{head_block}  </head>", 1)
+
+        fallback_body = (
+            '<div id="root">'
+            '<main style="max-width:760px;margin:40px auto;padding:0 20px;font-family:Inter,sans-serif;color:#0F172A">'
+            f"<h1>{html.escape(public_meta['heading'])}</h1>"
+            f"<p>{html.escape(public_meta['summary'])}</p>"
+            '<nav aria-label="SkillVolt public navigation">'
+            '<a href="/">Home</a> · '
+            '<a href="/about">About Us</a> · '
+            '<a href="/features">Features</a> · '
+            '<a href="/contact">Contact Us</a>'
+            "</nav>"
+            "</main>"
+            "</div>"
+        )
+        cleaned = cleaned.replace('<div id="root"></div>', fallback_body, 1)
+        return cleaned
+
+    private_title = _PRIVATE_PAGE_TITLES.get(norm_path, "Page Not Found — SkillVolt")
+    head_block = (
+        f"    <title>{html.escape(private_title, quote=True)}</title>\n"
+        '    <meta name="robots" content="noindex, nofollow, noarchive" />\n'
+    )
+    return cleaned.replace("</head>", f"{head_block}  </head>", 1)
 
 
 def _resolve_canonical_origin(request: Request, settings: Settings) -> str:
@@ -110,7 +286,7 @@ def create_app() -> FastAPI:
             or norm_path.startswith("/api/")
             or norm_path in {"/health", "/docs", "/redoc", "/openapi.json"}
         )
-        is_static_asset = norm_path.startswith("/assets/") or norm_path == "/favicon.ico"
+        is_static_asset = norm_path.startswith("/assets/") or norm_path in _PUBLIC_STATIC_ASSETS
         if is_api_or_ops:
             response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
             response.headers.setdefault("Cache-Control", "no-store, private")
@@ -150,7 +326,9 @@ def create_app() -> FastAPI:
             "User-agent: *",
             "Allow: /",
             "Allow: /about",
+            "Allow: /features",
             "Allow: /contact",
+            "Allow: /assets/",
             "Disallow: /api/",
             "Disallow: /learn",
             "Disallow: /topics",
@@ -168,6 +346,7 @@ def create_app() -> FastAPI:
         entries = [
             (f"{origin}/", "1.0", "weekly"),
             (f"{origin}/about", "0.8", "monthly"),
+            (f"{origin}/features", "0.9", "weekly"),
             (f"{origin}/contact", "0.7", "monthly"),
         ]
         url_nodes = "\n".join(
@@ -186,12 +365,13 @@ def create_app() -> FastAPI:
     frontend_dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
     if (frontend_dist / "index.html").is_file():
         frontend_dist_resolved = frontend_dist.resolve()
+        base_index_html = (frontend_dist / "index.html").read_text(encoding="utf-8")
         assets_dir = frontend_dist / "assets"
         if assets_dir.is_dir():
             app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
 
         @app.get("/{full_path:path}", include_in_schema=False)
-        def serve_spa(full_path: str):
+        def serve_spa(request: Request, full_path: str):
             cleaned = full_path.strip("/")
             norm_path = f"/{cleaned}" if cleaned else "/"
             if norm_path.startswith("/api/") or norm_path in {"/api", "/docs", "/redoc", "/openapi.json"}:
@@ -211,7 +391,8 @@ def create_app() -> FastAPI:
                 if norm_path in _KNOWN_SPA_PATHS
                 else status.HTTP_404_NOT_FOUND
             )
-            return FileResponse(frontend_dist / "index.html", status_code=status_code)
+            html_payload = _render_spa_html(base_index_html, request, norm_path, settings)
+            return HTMLResponse(content=html_payload, status_code=status_code)
 
     return app
 

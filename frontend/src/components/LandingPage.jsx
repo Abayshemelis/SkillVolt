@@ -198,10 +198,10 @@ export default function LandingPage({
 
         {/* Supported & Planned Languages */}
         <section id="languages" className="mt-12 text-center scroll-mt-24">
-          <div className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 mb-4">
+          <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 mb-4">
             <Globe className="w-4 h-4 text-indigo-600" />
             {t.supportedLanguagesTitle}
-          </div>
+          </h2>
           <div className="flex flex-wrap justify-center gap-2.5">
             {(languages.length > 0
               ? languages

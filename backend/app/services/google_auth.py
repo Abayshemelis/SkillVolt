@@ -22,7 +22,7 @@ from app.db.models import User, UserPreference
 GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
 _VALID_GOOGLE_ISSUERS = frozenset({"https://accounts.google.com", "accounts.google.com"})
-_ALLOWED_REDIRECT_PREFIXES = ("/learn", "/topics", "/dashboard", "/admin", "/about", "/contact")
+_ALLOWED_REDIRECT_PREFIXES = ("/learn", "/topics", "/dashboard", "/admin", "/about", "/features", "/contact")
 
 _cached_google_request: Optional[google_requests.Request] = None
 

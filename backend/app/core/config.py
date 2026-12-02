@@ -54,6 +54,7 @@ class Settings(BaseSettings):
     google_client_secret: str = ""
     google_redirect_uri: str = ""
     frontend_url: str = "http://localhost:5173"
+    google_site_verification: str = ""
 
     # Session & CSRF cookie settings
     session_cookie_name: str = "skillvolt_session"

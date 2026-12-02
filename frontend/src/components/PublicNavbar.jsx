@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Globe,
   Info,
+  Layers,
   LayoutDashboard,
   LogIn,
   Mail,
@@ -78,24 +79,35 @@ export default function PublicNavbar({
   const navLinks = [
     {
       id: "landing",
+      href: "/",
       label: isAm ? "መነሻ" : "Home",
       icon: Zap,
       iconTone: isDark ? "bg-indigo-500/20 text-indigo-300" : "bg-indigo-50 text-indigo-600",
     },
     {
       id: "about",
+      href: "/about",
       label: isAm ? "ስለ እኛ" : "About Us",
       icon: Info,
       iconTone: isDark ? "bg-indigo-500/20 text-indigo-300" : "bg-indigo-50 text-indigo-600",
     },
     {
+      id: "features",
+      href: "/features",
+      label: isAm ? "ባህሪያት" : "Features",
+      icon: Layers,
+      iconTone: isDark ? "bg-indigo-500/20 text-indigo-300" : "bg-indigo-50 text-indigo-600",
+    },
+    {
       id: "topics",
+      href: null,
       label: t.topicsQuizzes,
       icon: BookOpen,
       iconTone: isDark ? "bg-indigo-500/20 text-indigo-300" : "bg-indigo-50 text-indigo-600",
     },
     {
       id: "contact",
+      href: "/contact",
       label: isAm ? "ያግኙን" : "Contact Us",
       icon: Mail,
       iconTone: isDark ? "bg-indigo-500/20 text-indigo-300" : "bg-indigo-50 text-indigo-600",
@@ -139,9 +151,12 @@ export default function PublicNavbar({
             fullWidth ? "w-full px-4 sm:px-6 lg:px-8" : "max-w-6xl mx-auto px-3 sm:px-6"
           } min-h-16 py-2 flex items-center justify-between gap-2`}
         >
-          <button
-            type="button"
-            onClick={() => handleNav("landing")}
+          <a
+            href="/"
+            onClick={(e) => {
+              e.preventDefault();
+              handleNav("landing");
+            }}
             className="flex items-center gap-2 shrink-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 rounded-lg"
           >
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs">
@@ -165,22 +180,36 @@ export default function PublicNavbar({
                 AI Tech Tutor
               </span>
             </div>
-          </button>
+          </a>
 
           <nav
             aria-label="Primary navigation"
             className="hidden lg:flex items-center gap-1"
           >
-            {navLinks.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleNav(item.id)}
-                className={navItemClass(activeView === item.id)}
-              >
-                <span>{item.label}</span>
-              </button>
-            ))}
+            {navLinks.map((item) =>
+              item.href ? (
+                <a
+                  key={item.id}
+                  href={item.href}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    handleNav(item.id);
+                  }}
+                  className={navItemClass(activeView === item.id)}
+                >
+                  <span>{item.label}</span>
+                </a>
+              ) : (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleNav(item.id)}
+                  className={navItemClass(activeView === item.id)}
+                >
+                  <span>{item.label}</span>
+                </button>
+              )
+            )}
           </nav>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
@@ -404,21 +433,17 @@ export default function PublicNavbar({
                   {navLinks.map((item) => {
                     const Icon = item.icon;
                     const isActive = activeView === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => handleNav(item.id)}
-                        className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl border text-sm font-medium transition text-left ${
-                          isActive
-                            ? isDark
-                              ? "bg-indigo-500/20 border-indigo-500/40 text-indigo-100"
-                              : "bg-indigo-50 border-indigo-200 text-indigo-800"
-                            : isDark
-                              ? "bg-[#171717] border-[#262626] text-zinc-200 hover:bg-[#1f1f1f]"
-                              : "bg-white border-slate-100 text-slate-700 hover:bg-slate-50"
-                        }`}
-                      >
+                    const itemClass = `w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl border text-sm font-medium transition text-left ${
+                      isActive
+                        ? isDark
+                          ? "bg-indigo-500/20 border-indigo-500/40 text-indigo-100"
+                          : "bg-indigo-50 border-indigo-200 text-indigo-800"
+                        : isDark
+                          ? "bg-[#171717] border-[#262626] text-zinc-200 hover:bg-[#1f1f1f]"
+                          : "bg-white border-slate-100 text-slate-700 hover:bg-slate-50"
+                    }`;
+                    const inner = (
+                      <>
                         <div className="flex items-center gap-3 min-w-0">
                           <span
                             className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${item.iconTone}`}
@@ -438,6 +463,28 @@ export default function PublicNavbar({
                                 : "text-slate-400"
                           }`}
                         />
+                      </>
+                    );
+                    return item.href ? (
+                      <a
+                        key={item.id}
+                        href={item.href}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          handleNav(item.id);
+                        }}
+                        className={itemClass}
+                      >
+                        {inner}
+                      </a>
+                    ) : (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleNav(item.id)}
+                        className={itemClass}
+                      >
+                        {inner}
                       </button>
                     );
                   })}

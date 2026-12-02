@@ -1373,11 +1373,11 @@ def test_public_spa_routes_and_direct_refresh(client: TestClient):
     if not dist_index.is_file():
         pytest.skip("frontend/dist/index.html not built yet")
 
-    for route in ("/", "/about", "/contact", "/login", "/topics", "/dashboard", "/learn"):
+    for route in ("/", "/about", "/features", "/contact", "/login", "/topics", "/dashboard", "/learn"):
         res = client.get(route)
         assert res.status_code == 200
         assert "text/html" in res.headers["content-type"]
-        assert '<div id="root"></div>' in res.text
+        assert '<div id="root">' in res.text
 
 
 def test_mandatory_auth_rejects_unauthenticated_learning_endpoints_and_legacy_passwords(client: TestClient):
@@ -1928,7 +1928,9 @@ def test_seo_security_audit_controls(client: TestClient, monkeypatch):
     robots_body = robots.text
     assert "Allow: /" in robots_body
     assert "Allow: /about" in robots_body
+    assert "Allow: /features" in robots_body
     assert "Allow: /contact" in robots_body
+    assert "Allow: /assets/" in robots_body
     assert "Disallow: /api/" in robots_body
     assert "Disallow: /admin" in robots_body
     assert "Disallow: /dashboard" in robots_body
@@ -1953,27 +1955,49 @@ def test_seo_security_audit_controls(client: TestClient, monkeypatch):
     ns = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
     locs = [el.text for el in root.findall("sm:url/sm:loc", ns)]
     paths = [urlparse(loc).path for loc in locs if loc]
-    assert paths == ["/", "/about", "/contact"]
+    assert paths == ["/", "/about", "/features", "/contact"]
 
     dist_index = Path(__file__).resolve().parents[2] / "frontend" / "dist" / "index.html"
     if dist_index.is_file():
-        # Public SPA routes stay indexable for Google Search crawlers without auth
-        for pub_path in ("/", "/about", "/contact"):
+        # Public static assets for favicon & social/search previews must be crawlable (no noindex)
+        for asset_path in ("/favicon.svg", "/og-image.png"):
+            asset_resp = client.get(asset_path, headers=bot_headers)
+            assert asset_resp.status_code == 200
+            assert "noindex" not in asset_resp.headers.get("x-robots-tag", "").lower()
+
+        # Public SPA routes stay indexable with unique server-rendered SEO tags, canonical, OG & JSON-LD
+        seen_titles = set()
+        seen_canonicals = set()
+        for pub_path in ("/", "/about", "/features", "/contact"):
             r = client.get(pub_path, headers=bot_headers)
             assert r.status_code == 200
             assert "noindex" not in r.headers.get("x-robots-tag", "").lower()
+            assert 'meta name="robots" content="index, follow"' in r.text
+            assert 'rel="canonical"' in r.text
+            assert 'property="og:title"' in r.text
+            assert 'application/ld+json' in r.text
+            assert '<h1' in r.text
+            title_match = r.text.split("<title>", 1)[1].split("</title>", 1)[0]
+            canonical_match = r.text.split('rel="canonical" href="', 1)[1].split('"', 1)[0]
+            seen_titles.add(title_match)
+            seen_canonicals.add(canonical_match)
+        assert len(seen_titles) == 4
+        assert len(seen_canonicals) == 4
 
-        # Private, auth, and unknown SPA routes MUST send X-Robots-Tag noindex + no-store
+        # Private, auth, and unknown SPA routes MUST send X-Robots-Tag noindex + meta noindex + no canonical
         for priv_path in ("/learn", "/topics", "/dashboard", "/admin", "/login"):
             r = client.get(priv_path, headers=bot_headers)
             assert r.status_code == 200
             assert "noindex" in r.headers.get("x-robots-tag", "").lower()
             assert "nofollow" in r.headers.get("x-robots-tag", "").lower()
             assert "no-store" in r.headers.get("cache-control", "").lower()
+            assert 'meta name="robots" content="noindex, nofollow, noarchive"' in r.text
+            assert 'rel="canonical"' not in r.text
 
         not_found = client.get("/unknown-private-page-xyz", headers=bot_headers)
         assert not_found.status_code == 404
         assert "noindex" in not_found.headers.get("x-robots-tag", "").lower()
+        assert 'meta name="robots" content="noindex, nofollow, noarchive"' in not_found.text
 
         # Static path containment + dotfile protection
         assert client.get("/.env").status_code == 404
@@ -2173,7 +2197,8 @@ def test_seo_security_audit_controls(client: TestClient, monkeypatch):
         environment="production",
         secret_key="a-very-long-production-secret-key-for-testing-only-123456",
         database_url="sqlite:///./test_skillvolt.db",
-        frontend_url="https://skillvolt.example.com",
+        frontend_url="https://skillvolt-1.onrender.com",
+        google_site_verification="example-gsc-token-from-env",
         cors_origins="*",
     )
     monkeypatch.setattr("app.main.get_settings", lambda: prod_settings)
@@ -2197,12 +2222,17 @@ def test_seo_security_audit_controls(client: TestClient, monkeypatch):
         cors_ok = prod_client.options(
             "/api/v1/languages",
             headers={
-                "Origin": "https://skillvolt.example.com",
+                "Origin": "https://skillvolt-1.onrender.com",
                 "Access-Control-Request-Method": "GET",
             },
         )
-        assert cors_ok.headers.get("access-control-allow-origin") == "https://skillvolt.example.com"
+        assert cors_ok.headers.get("access-control-allow-origin") == "https://skillvolt-1.onrender.com"
         assert cors_ok.headers.get("access-control-allow-credentials") == "true"
         prod_sitemap = prod_client.get("/sitemap.xml", headers={"Host": "evil.attacker.com"})
-        assert "https://skillvolt.example.com/about" in prod_sitemap.text
+        assert "https://skillvolt-1.onrender.com/about" in prod_sitemap.text
+        assert "https://skillvolt-1.onrender.com/features" in prod_sitemap.text
         assert "evil.attacker.com" not in prod_sitemap.text
+        if dist_index.is_file():
+            home_html = prod_client.get("/").text
+            assert '<link rel="canonical" href="https://skillvolt-1.onrender.com/" />' in home_html
+            assert '<meta name="google-site-verification" content="example-gsc-token-from-env" />' in home_html

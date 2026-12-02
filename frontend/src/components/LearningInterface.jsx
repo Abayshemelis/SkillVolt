@@ -1389,7 +1389,8 @@ export default function LearningInterface({
               <div className="mb-2.5 inline-flex items-center gap-2 bg-slate-100 p-2 rounded-xl border border-slate-200">
                 <img
                   src={imagePreview}
-                  alt="Preview"
+                  alt="Uploaded technology screenshot preview"
+                  decoding="async"
                   className="w-12 h-12 object-cover rounded-lg"
                 />
                 <span className="text-xs text-slate-700 max-w-[180px] truncate">

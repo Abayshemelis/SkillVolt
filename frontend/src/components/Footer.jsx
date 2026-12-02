@@ -100,10 +100,10 @@ export default function Footer({
               </li>
               <li>
                 <a
-                  href="/#features"
+                  href="/features"
                   onClick={(e) => {
                     e.preventDefault();
-                    onNavigate("landing", "features");
+                    onNavigate("features");
                   }}
                   className={linkClass}
                 >

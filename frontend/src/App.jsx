@@ -1,20 +1,23 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { Loader2, Zap } from "lucide-react";
 import LandingPage from "./components/LandingPage";
-import AboutPage from "./components/AboutPage";
-import ContactPage from "./components/ContactPage";
-import LoginPage from "./components/LoginPage";
-import LearningInterface from "./components/LearningInterface";
-import TopicsAndQuizzes from "./components/TopicsAndQuizzes";
-import Dashboard from "./components/Dashboard";
-import AdminPanel from "./components/AdminPanel";
 import ThemeToggle from "./components/ThemeToggle";
 import { api, setUnauthorizedHandler } from "./services/api";
+
+const AboutPage = lazy(() => import("./components/AboutPage"));
+const FeaturesPage = lazy(() => import("./components/FeaturesPage"));
+const ContactPage = lazy(() => import("./components/ContactPage"));
+const LoginPage = lazy(() => import("./components/LoginPage"));
+const LearningInterface = lazy(() => import("./components/LearningInterface"));
+const TopicsAndQuizzes = lazy(() => import("./components/TopicsAndQuizzes"));
+const Dashboard = lazy(() => import("./components/Dashboard"));
+const AdminPanel = lazy(() => import("./components/AdminPanel"));
 
 // Map URL path <-> view name
 const PATH_TO_VIEW = {
   "/": "landing",
   "/about": "about",
+  "/features": "features",
   "/contact": "contact",
   "/login": "login",
   "/learn": "learn",
@@ -28,19 +31,24 @@ const VIEW_TO_PATH = Object.fromEntries(
 const PROTECTED_VIEWS = new Set(["learn", "topics", "dashboard", "admin"]);
 const PUBLIC_SEO_META = {
   landing: {
-    title: "SkillVolt — Technology Should Speak Your Language",
+    title: "SkillVolt — Multilingual AI-Powered Technology Learning",
     description:
-      "Learn technology clearly in Amharic, English, Afaan Oromo, Tigrinya, Somali, and Sidama with SkillVolt's AI Tech Tutor.",
+      "Learn technology clearly in Amharic, English, Afaan Oromo, Tigrinya, Somali, and Sidama through text, voice, and screenshots with SkillVolt.",
   },
   about: {
-    title: "About SkillVolt — Multilingual AI Tech Learning",
+    title: "About SkillVolt — Multilingual AI Tech Learning Platform",
     description:
-      "Learn about SkillVolt's mission to make technology education accessible, interactive, and multilingual.",
+      "Discover SkillVolt's mission to remove language barriers in technology education with accessible, interactive AI tutoring and Ethiopian language support.",
+  },
+  features: {
+    title: "SkillVolt Features — AI Tutor, Voice Input, TTS & Screenshot Help",
+    description:
+      "Explore SkillVolt features: adaptive Beginner-to-Advanced AI explanations, voice input, read-aloud audio playback, screenshot analysis, quizzes, and 6-language support.",
   },
   contact: {
-    title: "Contact SkillVolt — Get Support & Share Feedback",
+    title: "Contact SkillVolt — Team Support & Feedback",
     description:
-      "Contact the SkillVolt team for support, partnership questions, or multilingual learning feedback.",
+      "Contact the SkillVolt team for learning support, language feedback, accessibility questions, or educational partnerships.",
   },
 };
 const PRIVATE_TITLES = {
@@ -51,7 +59,16 @@ const PRIVATE_TITLES = {
   admin: "Admin Workspace — SkillVolt",
   notfound: "Page Not Found — SkillVolt",
 };
-const ALLOWED_NEXT_PATHS = new Set(["/", "/learn", "/topics", "/dashboard", "/admin", "/about", "/contact"]);
+const ALLOWED_NEXT_PATHS = new Set([
+  "/",
+  "/learn",
+  "/topics",
+  "/dashboard",
+  "/admin",
+  "/about",
+  "/features",
+  "/contact",
+]);
 const PENDING_QUESTION_KEY = "skillvolt_pending_question";
 
 /** Resolve the initial view from the current browser URL. */
@@ -151,17 +168,37 @@ export default function App() {
     }
 
     let canonicalTag = document.querySelector('link[rel="canonical"]');
+    const canonicalPath = VIEW_TO_PATH[view] || "/";
+    const canonicalHref = `${window.location.origin}${canonicalPath}`;
     if (isPublicIndexable) {
       if (!canonicalTag) {
         canonicalTag = document.createElement("link");
         canonicalTag.setAttribute("rel", "canonical");
         document.head.appendChild(canonicalTag);
       }
-      const path = VIEW_TO_PATH[view] || "/";
-      canonicalTag.setAttribute("href", `${window.location.origin}${path}`);
+      canonicalTag.setAttribute("href", canonicalHref);
     } else if (canonicalTag) {
       canonicalTag.remove();
     }
+
+    const syncMetaProperty = (attr, key, value) => {
+      let tag = document.querySelector(`meta[${attr}="${key}"]`);
+      if (isPublicIndexable && value) {
+        if (!tag) {
+          tag = document.createElement("meta");
+          tag.setAttribute(attr, key);
+          document.head.appendChild(tag);
+        }
+        tag.setAttribute("content", value);
+      } else if (tag) {
+        tag.remove();
+      }
+    };
+    syncMetaProperty("property", "og:title", publicMeta?.title);
+    syncMetaProperty("property", "og:description", publicMeta?.description);
+    syncMetaProperty("property", "og:url", canonicalHref);
+    syncMetaProperty("name", "twitter:title", publicMeta?.title);
+    syncMetaProperty("name", "twitter:description", publicMeta?.description);
   }, [view]);
 
   const toggleTheme = () => setTheme((prev) => (prev === "dark" ? "light" : "dark"));
@@ -441,23 +478,37 @@ export default function App() {
     );
   }
 
+  const routeFallback = (
+    <div className="min-h-screen flex flex-col items-center justify-center bg-white text-[#0F172A] px-4">
+      <div className="w-11 h-11 rounded-2xl bg-[#4F46E5] text-white flex items-center justify-center mb-4 shadow-sm">
+        <Zap className="w-5 h-5" />
+      </div>
+      <div className="inline-flex items-center gap-2 text-sm font-medium text-slate-600">
+        <Loader2 className="w-4 h-4 animate-spin text-[#4F46E5]" />
+        <span>Loading SkillVolt...</span>
+      </div>
+    </div>
+  );
+
   // Protected route fallback guard — render LoginPage immediately if not authenticated
   if ((PROTECTED_VIEWS.has(view) && !user) || view === "login") {
     const query = view === "login" ? loginMeta : { next: VIEW_TO_PATH[view] || "/dashboard", error: "", reason: "" };
     return (
-      <LoginPage
-        language={language}
-        onLanguageChange={handleLanguageChange}
-        languages={languages}
-        onNavigate={setView}
-        nextPath={query.next}
-        authError={query.error}
-        reason={query.reason}
-        user={user}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        contactInfo={contactInfo}
-      />
+      <Suspense fallback={routeFallback}>
+        <LoginPage
+          language={language}
+          onLanguageChange={handleLanguageChange}
+          languages={languages}
+          onNavigate={setView}
+          nextPath={query.next}
+          authError={query.error}
+          reason={query.reason}
+          user={user}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          contactInfo={contactInfo}
+        />
+      </Suspense>
     );
   }
 
@@ -485,104 +536,134 @@ export default function App() {
 
   if (view === "admin") {
     return (
-      <AdminPanel
-        language={language}
-        onBackHome={() => setView("landing")}
-        onLogout={handleLogout}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        user={user}
-      />
+      <Suspense fallback={routeFallback}>
+        <AdminPanel
+          language={language}
+          onBackHome={() => setView("landing")}
+          onLogout={handleLogout}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          user={user}
+        />
+      </Suspense>
     );
   }
 
   if (view === "dashboard") {
     return (
-      <Dashboard
-        language={language}
-        onBackHome={() => setView("landing")}
-        onOpenLearn={handleStartLearning}
-        onOpenTopics={() => setView("topics")}
-        onResumeConversation={handleResumeConversation}
-        onLogout={handleLogout}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-      />
+      <Suspense fallback={routeFallback}>
+        <Dashboard
+          language={language}
+          onBackHome={() => setView("landing")}
+          onOpenLearn={handleStartLearning}
+          onOpenTopics={() => setView("topics")}
+          onResumeConversation={handleResumeConversation}
+          onLogout={handleLogout}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
+      </Suspense>
     );
   }
 
   if (view === "about") {
     return (
-      <AboutPage
-        language={language}
-        onLanguageChange={handleLanguageChange}
-        languages={languages}
-        onNavigate={setView}
-        onStartLearning={handleStartLearning}
-        user={user}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        contactInfo={contactInfo}
-      />
+      <Suspense fallback={routeFallback}>
+        <AboutPage
+          language={language}
+          onLanguageChange={handleLanguageChange}
+          languages={languages}
+          onNavigate={setView}
+          onStartLearning={handleStartLearning}
+          user={user}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          contactInfo={contactInfo}
+        />
+      </Suspense>
+    );
+  }
+
+  if (view === "features") {
+    return (
+      <Suspense fallback={routeFallback}>
+        <FeaturesPage
+          language={language}
+          onLanguageChange={handleLanguageChange}
+          languages={languages}
+          onNavigate={setView}
+          onStartLearning={handleStartLearning}
+          user={user}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          contactInfo={contactInfo}
+        />
+      </Suspense>
     );
   }
 
   if (view === "contact") {
     return (
-      <ContactPage
-        language={language}
-        onLanguageChange={handleLanguageChange}
-        languages={languages}
-        onNavigate={setView}
-        onStartLearning={handleStartLearning}
-        user={user}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        contactInfo={contactInfo}
-      />
+      <Suspense fallback={routeFallback}>
+        <ContactPage
+          language={language}
+          onLanguageChange={handleLanguageChange}
+          languages={languages}
+          onNavigate={setView}
+          onStartLearning={handleStartLearning}
+          user={user}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          contactInfo={contactInfo}
+        />
+      </Suspense>
     );
   }
 
   if (view === "topics") {
     return (
-      <TopicsAndQuizzes
-        language={language}
-        onLanguageChange={handleLanguageChange}
-        languages={languages}
-        onBackHome={() => setView("landing")}
-        onAskTopicQuestion={handleStartLearning}
-        onNavigate={setView}
-        user={user}
-        contactInfo={contactInfo}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-      />
+      <Suspense fallback={routeFallback}>
+        <TopicsAndQuizzes
+          language={language}
+          onLanguageChange={handleLanguageChange}
+          languages={languages}
+          onBackHome={() => setView("landing")}
+          onAskTopicQuestion={handleStartLearning}
+          onNavigate={setView}
+          user={user}
+          contactInfo={contactInfo}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
+      </Suspense>
     );
   }
 
   if (view === "learn") {
     return (
-      <LearningInterface
-        language={language}
-        onLanguageChange={handleLanguageChange}
-        learningLevel={learningLevel}
-        onLearningLevelChange={setLearningLevel}
-        techTermMode={techTermMode}
-        onTechTermModeChange={setTechTermMode}
-        initialQuestion={initialQuestion}
-        onClearInitialQuestion={() => setInitialQuestion("")}
-        languages={languages}
-        resumeConversationId={resumeConversationId}
-        onClearResumeConversation={() => setResumeConversationId(null)}
-        onBackHome={() => setView("landing")}
-        onOpenTopics={() => setView("topics")}
-        onOpenDashboard={() => setView("dashboard")}
-        onOpenAdmin={() => setView("admin")}
-        onLogout={handleLogout}
-        user={user}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-      />
+      <Suspense fallback={routeFallback}>
+        <LearningInterface
+          language={language}
+          onLanguageChange={handleLanguageChange}
+          learningLevel={learningLevel}
+          onLearningLevelChange={setLearningLevel}
+          techTermMode={techTermMode}
+          onTechTermModeChange={setTechTermMode}
+          initialQuestion={initialQuestion}
+          onClearInitialQuestion={() => setInitialQuestion("")}
+          languages={languages}
+          resumeConversationId={resumeConversationId}
+          onClearResumeConversation={() => setResumeConversationId(null)}
+          onBackHome={() => setView("landing")}
+          onOpenTopics={() => setView("topics")}
+          onOpenDashboard={() => setView("dashboard")}
+          onOpenAdmin={() => setView("admin")}
+          onLogout={handleLogout}
+          user={user}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
+      </Suspense>
     );
   }
 

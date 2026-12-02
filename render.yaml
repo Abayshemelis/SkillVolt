@@ -33,6 +33,8 @@ services:
         sync: false
       - key: FRONTEND_URL
         sync: false
+      - key: GOOGLE_SITE_VERIFICATION
+        sync: false
       - key: ADMIN_EMAIL
         sync: false
       - key: LLM_PROVIDER
