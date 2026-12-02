@@ -1014,6 +1014,13 @@ def get_paginated_activity(
     }
 
 
+def _csv_safe(value: Any) -> Any:
+    """Neutralize spreadsheet formula injection characters (=, +, -, @, tab, CR) in exported cells."""
+    if isinstance(value, str) and value and value[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return f"'{value}"
+    return value
+
+
 def export_analytics_csv(
     db: Session,
     *,
@@ -1096,8 +1103,8 @@ def export_analytics_csv(
     writer.writerow(["User Email", "Role", "Active", "Registered At", "Last Active", "Sessions", "Learning Time (s)", "Courses", "Lessons Done", "AI Usage", "Quiz Attempts", "Preferred Language"])
     for u in users_data:
         writer.writerow([
-            u["email"],
-            u["role"],
+            _csv_safe(u["email"]),
+            _csv_safe(u["role"]),
             u["is_active"],
             u["registration_date"],
             u["last_active_date"] or "",
@@ -1107,7 +1114,7 @@ def export_analytics_csv(
             u["lessons_completed"],
             u["ai_feature_usage"],
             u["quiz_attempts"],
-            u["preferred_language"],
+            _csv_safe(u["preferred_language"]),
         ])
 
     return buf.getvalue()

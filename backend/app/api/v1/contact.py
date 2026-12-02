@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.api.v1.deps import get_optional_user, require_admin
+from app.api.v1.deps import _resolve_session_and_user, bearer_scheme, require_admin
 from app.core.config import get_settings
 from app.core.security import rate_limiter
 from app.db.database import get_db
@@ -65,11 +65,25 @@ def get_public_contact_info():
 def submit_contact_message(
     payload: ContactMessageRequest,
     request: Request,
-    current_user: Optional[User] = Depends(get_optional_user),
+    credentials=Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ):
     """Validate, spam-check, and persist a Contact Us submission in the database."""
     settings = get_settings()
+    current_user: Optional[User] = None
+    has_cookie = bool(request.cookies.get(settings.session_cookie_name))
+    if has_cookie or credentials is not None:
+        try:
+            _sess, current_user = _resolve_session_and_user(
+                request=request,
+                credentials=credentials,
+                db=db,
+                require_csrf_on_cookie_mutation=True,
+            )
+        except HTTPException as exc:
+            if exc.status_code == status.HTTP_403_FORBIDDEN and "CSRF" in str(exc.detail):
+                raise
+            current_user = None
 
     # Basic honeypot check (automated bots fill hidden fields)
     if (payload.website or "").strip():

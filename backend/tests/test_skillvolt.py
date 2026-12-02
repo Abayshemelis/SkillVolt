@@ -1911,3 +1911,298 @@ def test_admin_contact_inbox_and_feedback_review_workflow(client: TestClient):
     fb_after = client.get("/api/v1/admin/feedback", headers=admin_headers).json()
     assert fb_after["counts"]["reviewed"] == 1
     assert fb_after["counts"]["new"] == 0
+
+
+def test_seo_security_audit_controls(client: TestClient, monkeypatch):
+    """Verify SEO crawler rules, public/private boundary, IDOR fixes, secret hygiene, CORS, and cookies."""
+    import xml.etree.ElementTree as ET
+    from app.core.config import Settings
+    from app.db.models import Conversation, Message
+    from app.main import create_app
+
+    # 1. Googlebot can crawl approved public pages and machine SEO files without authentication
+    bot_headers = {"User-Agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"}
+    robots = client.get("/robots.txt", headers=bot_headers)
+    assert robots.status_code == 200
+    assert "text/plain" in robots.headers["content-type"]
+    robots_body = robots.text
+    assert "Allow: /" in robots_body
+    assert "Allow: /about" in robots_body
+    assert "Allow: /contact" in robots_body
+    assert "Disallow: /api/" in robots_body
+    assert "Disallow: /admin" in robots_body
+    assert "Disallow: /dashboard" in robots_body
+    assert "Disallow: /learn" in robots_body
+    assert "Disallow: /topics" in robots_body
+    assert "Disallow: /login" in robots_body
+    assert "Sitemap:" in robots_body
+    # Never leak secrets or internal filenames in robots.txt
+    for forbidden in (".env", "SECRET_KEY", "GEMINI_API_KEY", "GOOGLE_CLIENT_SECRET", "sqlite", "postgres"):
+        assert forbidden not in robots_body
+
+    # Host header poisoning attempt must not inject untrusted origins into robots.txt or sitemap.xml
+    poisoned_robots = client.get("/robots.txt", headers={"Host": "evil.attacker.com"})
+    assert "evil.attacker.com" not in poisoned_robots.text
+    poisoned_sitemap = client.get("/sitemap.xml", headers={"Host": "evil.attacker.com"})
+    assert "evil.attacker.com" not in poisoned_sitemap.text
+
+    sitemap = client.get("/sitemap.xml", headers=bot_headers)
+    assert sitemap.status_code == 200
+    assert "application/xml" in sitemap.headers["content-type"]
+    root = ET.fromstring(sitemap.text)
+    ns = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+    locs = [el.text for el in root.findall("sm:url/sm:loc", ns)]
+    paths = [urlparse(loc).path for loc in locs if loc]
+    assert paths == ["/", "/about", "/contact"]
+
+    dist_index = Path(__file__).resolve().parents[2] / "frontend" / "dist" / "index.html"
+    if dist_index.is_file():
+        # Public SPA routes stay indexable for Google Search crawlers without auth
+        for pub_path in ("/", "/about", "/contact"):
+            r = client.get(pub_path, headers=bot_headers)
+            assert r.status_code == 200
+            assert "noindex" not in r.headers.get("x-robots-tag", "").lower()
+
+        # Private, auth, and unknown SPA routes MUST send X-Robots-Tag noindex + no-store
+        for priv_path in ("/learn", "/topics", "/dashboard", "/admin", "/login"):
+            r = client.get(priv_path, headers=bot_headers)
+            assert r.status_code == 200
+            assert "noindex" in r.headers.get("x-robots-tag", "").lower()
+            assert "nofollow" in r.headers.get("x-robots-tag", "").lower()
+            assert "no-store" in r.headers.get("cache-control", "").lower()
+
+        not_found = client.get("/unknown-private-page-xyz", headers=bot_headers)
+        assert not_found.status_code == 404
+        assert "noindex" in not_found.headers.get("x-robots-tag", "").lower()
+
+        # Static path containment + dotfile protection
+        assert client.get("/.env").status_code == 404
+        assert client.get("/.git/config").status_code == 404
+
+    # robots.txt is never the sole guard: Googlebot hitting protected APIs MUST still get 401
+    for api_path in (
+        "/api/v1/dashboard",
+        "/api/v1/conversations",
+        "/api/v1/topics",
+        "/api/v1/quizzes",
+        "/api/v1/users/me",
+        "/api/v1/admin/users",
+        "/api/v1/admin/contact-messages",
+        "/api/v1/admin/feedback",
+        "/api/v1/admin/analytics/overview",
+    ):
+        resp = client.get(api_path, headers=bot_headers)
+        assert resp.status_code == 401
+        assert "noindex" in resp.headers.get("x-robots-tag", "").lower()
+        assert resp.headers.get("x-content-type-options") == "nosniff"
+        assert resp.headers.get("x-frame-options") == "DENY"
+
+    # 2. Unauthorized admin / mutation endpoints reject non-admin & unauthenticated requests
+    learner_a_headers, learner_a = _create_google_session_headers("audit_a@gmail.com", google_sub="sub-audit-a")
+    learner_b_headers, learner_b = _create_google_session_headers("audit_b@gmail.com", google_sub="sub-audit-b")
+    admin_headers, _admin = _create_google_session_headers("audit_admin@gmail.com", role="admin", google_sub="sub-audit-admin")
+
+    for admin_get in (
+        "/api/v1/admin/users",
+        "/api/v1/admin/languages",
+        "/api/v1/admin/resources",
+        "/api/v1/admin/monitoring",
+        "/api/v1/admin/contact-messages",
+        "/api/v1/admin/feedback",
+        "/api/v1/admin/analytics/overview",
+        "/api/v1/admin/analytics/users",
+        "/api/v1/admin/analytics/activity",
+        "/api/v1/admin/analytics/export",
+    ):
+        assert client.get(admin_get).status_code == 401
+        assert client.get(admin_get, headers=learner_a_headers).status_code == 403
+
+    # Reject javascript:/data: XSS URLs in admin educational resources
+    bad_resource = client.post(
+        "/api/v1/admin/resources",
+        headers=admin_headers,
+        json={"topic_id": "cybersecurity", "title": "Bad", "source_url": "javascript:alert(1)"},
+    )
+    assert bad_resource.status_code == 422
+
+    # 3. Cross-user data isolation (IDOR checks for chat history, feedback linking, and legacy null-owner conversations)
+    chat_a = client.post(
+        "/api/v1/assistant/chat",
+        headers=learner_a_headers,
+        json={"message": "What is TLS encryption?"},
+    )
+    assert chat_a.status_code == 200
+    conv_a_id = chat_a.json()["conversation_id"]
+    msg_a_id = chat_a.json()["message_id"]
+
+    # User B cannot read, append to, delete, or submit feedback on User A's conversation/message
+    assert client.get(f"/api/v1/conversations/{conv_a_id}", headers=learner_b_headers).status_code == 403
+    assert client.delete(f"/api/v1/conversations/{conv_a_id}", headers=learner_b_headers).status_code == 403
+    assert client.post(
+        "/api/v1/assistant/chat",
+        headers=learner_b_headers,
+        json={"message": "Continue this secret chat", "conversation_id": conv_a_id},
+    ).status_code == 403
+    assert client.post(
+        "/api/v1/assistant/voice",
+        headers=learner_b_headers,
+        data={"transcript": "What is DNS?", "conversation_id": conv_a_id},
+    ).status_code == 403
+    assert client.post(
+        "/api/v1/assistant/feedback",
+        headers=learner_b_headers,
+        json={"message_id": msg_a_id, "rating": "helpful", "comment": "cross-user probe"},
+    ).status_code == 403
+
+    # Legacy unowned conversation (user_id=None) must NEVER be readable/writable by any learner
+    db = SessionLocal()
+    legacy_conv = Conversation(user_id=None, title="Orphan Legacy Session")
+    db.add(legacy_conv)
+    db.flush()
+    db.add(Message(conversation_id=legacy_conv.id, sender="user", content="Private legacy note", input_type="text"))
+    db.commit()
+    legacy_conv_id = legacy_conv.id
+    db.close()
+
+    assert client.post(
+        "/api/v1/assistant/chat",
+        headers=learner_b_headers,
+        json={"message": "Read orphan conversation", "conversation_id": legacy_conv_id},
+    ).status_code == 403
+    assert client.post(
+        "/api/v1/assistant/chat",
+        headers=learner_b_headers,
+        json={"message": "Hello", "conversation_id": "nonexistent-conv-id"},
+    ).status_code == 404
+
+    # 4. Cookie CSRF enforcement on public /contact when authenticated cookie is sent
+    db = SessionLocal()
+    now_utc = dt.datetime.now(dt.timezone.utc)
+    cookie_sess = AuthSession(
+        user_id=learner_a.id,
+        csrf_token_hash=hash_token("csrf-audit-secret"),
+        created_at=now_utc,
+        last_seen_at=now_utc,
+        expires_at=now_utc + dt.timedelta(days=1),
+    )
+    db.add(cookie_sess)
+    db.commit()
+    cookie_jwt = create_access_token(subject=learner_a.id, role=learner_a.role, jti=cookie_sess.id)
+    db.close()
+
+    forged_contact = client.post(
+        "/api/v1/contact",
+        cookies={"skillvolt_session": cookie_jwt, "skillvolt_csrf": "csrf-audit-secret"},
+        json={
+            "full_name": "Audit A",
+            "email": "audit_a@gmail.com",
+            "subject": "CSRF check",
+            "message": "Testing CSRF enforcement when browser sends session cookie.",
+            "website": "",
+        },
+    )
+    assert forged_contact.status_code == 403
+
+    valid_cookie_contact = client.post(
+        "/api/v1/contact",
+        cookies={"skillvolt_session": cookie_jwt, "skillvolt_csrf": "csrf-audit-secret"},
+        headers={"X-CSRF-Token": "csrf-audit-secret"},
+        json={
+            "full_name": "Audit A",
+            "email": "audit_a@gmail.com",
+            "subject": "CSRF check",
+            "message": "Valid request carrying matching double-submit CSRF header.",
+            "website": "",
+        },
+    )
+    assert valid_cookie_contact.status_code == 201
+
+    # 5. CSV formula injection prevention on admin export
+    _formula_user_headers, _fu = _create_google_session_headers(
+        email="=CMD|' /C calc'!A0@gmail.com",
+        google_sub="sub-formula-user",
+    )
+    csv_resp = client.get("/api/v1/admin/analytics/export", headers=admin_headers)
+    assert csv_resp.status_code == 200
+    assert "'=CMD" in csv_resp.text
+    assert "\n=CMD" not in csv_resp.text
+
+    # 6. Secret & key hygiene: built bundle, public APIs, and Gemini ASR URLs must not contain secrets
+    for pub_url in ("/health", "/api/v1/languages", "/api/v1/contact/info", "/api/v1/auth/google/config"):
+        txt = client.get(pub_url).text
+        for secret_marker in ("AIza", "SECRET_KEY", "GOOGLE_CLIENT_SECRET", "DATABASE_URL", "password_hash"):
+            assert secret_marker not in txt
+
+    bundle_dir = Path(__file__).resolve().parents[2] / "frontend" / "dist" / "assets"
+    if bundle_dir.is_dir():
+        for js_file in bundle_dir.glob("*.js"):
+            js_text = js_file.read_text(encoding="utf-8", errors="ignore")
+            for forbidden_str in ("GOOGLE_CLIENT_SECRET", "DATABASE_URL", "SECRET_KEY", "ADMIN_GOOGLE_SUB", "GEMINI_API_KEY"):
+                assert forbidden_str not in js_text
+
+    # Verify Gemini ASR sends key in HTTP header (never URL query string ?key=)
+    import httpx
+    from app.services import speech_service
+
+    gemini_settings = Settings(gemini_api_key="AIza-test-secret-never-in-url", gemini_model="gemini-3.8-flash")
+    monkeypatch.setattr(speech_service, "get_settings", lambda: gemini_settings)
+    captured_gemini_calls = []
+
+    def fake_gemini_sync_post(self, url, headers=None, json=None):
+        captured_gemini_calls.append({"url": url, "headers": headers or {}})
+        return httpx.Response(
+            200,
+            json={"candidates": [{"content": {"parts": [{"text": "What is DNS?"}]}}]},
+            request=httpx.Request("POST", url),
+        )
+
+    monkeypatch.setattr(httpx.Client, "post", fake_gemini_sync_post)
+    tx_res = speech_service._transcribe_with_gemini(b"WEBM_AUDIO", "audio/webm", "am")
+    assert tx_res.text == "What is DNS?"
+    assert len(captured_gemini_calls) == 1
+    assert "AIza-test-secret-never-in-url" not in captured_gemini_calls[0]["url"]
+    assert "?key=" not in captured_gemini_calls[0]["url"]
+    assert captured_gemini_calls[0]["headers"].get("x-goog-api-key") == "AIza-test-secret-never-in-url"
+
+    # 7. Open redirect prevention on Google login entry & production CORS/docs hardening
+    bad_redirect = client.get("/api/v1/auth/google/login", params={"next": "https://evil.example.com"}, follow_redirects=False)
+    # Even if oauth_not_configured or redirect URL is returned, redirect stays internal and never redirects to evil.example.com
+    assert "evil.example.com" not in bad_redirect.headers.get("location", "")
+
+    prod_settings = Settings(
+        environment="production",
+        secret_key="a-very-long-production-secret-key-for-testing-only-123456",
+        database_url="sqlite:///./test_skillvolt.db",
+        frontend_url="https://skillvolt.example.com",
+        cors_origins="*",
+    )
+    monkeypatch.setattr("app.main.get_settings", lambda: prod_settings)
+    monkeypatch.setattr("app.core.config.get_settings", lambda: prod_settings)
+    prod_app = create_app()
+    assert prod_app.docs_url is None
+    assert prod_app.redoc_url is None
+    assert prod_app.openapi_url is None
+    with TestClient(prod_app) as prod_client:
+        assert prod_client.get("/docs").status_code == 404
+        assert prod_client.get("/openapi.json").status_code == 404
+        cors_bad = prod_client.options(
+            "/api/v1/languages",
+            headers={
+                "Origin": "https://evil.example.com",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert cors_bad.headers.get("access-control-allow-origin") != "*"
+        assert cors_bad.headers.get("access-control-allow-origin") != "https://evil.example.com"
+        cors_ok = prod_client.options(
+            "/api/v1/languages",
+            headers={
+                "Origin": "https://skillvolt.example.com",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert cors_ok.headers.get("access-control-allow-origin") == "https://skillvolt.example.com"
+        assert cors_ok.headers.get("access-control-allow-credentials") == "true"
+        prod_sitemap = prod_client.get("/sitemap.xml", headers={"Host": "evil.attacker.com"})
+        assert "https://skillvolt.example.com/about" in prod_sitemap.text
+        assert "evil.attacker.com" not in prod_sitemap.text

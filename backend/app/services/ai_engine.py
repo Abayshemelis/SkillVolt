@@ -811,7 +811,11 @@ class AITeachingEngine:
                         pass
             # Graceful degradation with transparent error notice (NFR-16, TC-12)
             fallback_resp = await self.fallback.generate(req)
-            detail = f"{type(exc).__name__}: {str(exc)[:140]}" if str(exc) else type(exc).__name__
+            raw_err = str(exc) if str(exc) else ""
+            # Scrub any accidental URL query keys or Bearer tokens from provider error text
+            if "key=" in raw_err or "Bearer " in raw_err:
+                raw_err = "upstream provider request error"
+            detail = f"{type(exc).__name__}: {raw_err[:140]}" if raw_err else type(exc).__name__
             if isinstance(exc, httpx.HTTPStatusError):
                 detail = f"HTTPStatusError {exc.response.status_code}"
                 try:

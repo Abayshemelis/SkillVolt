@@ -98,9 +98,11 @@ def _ffmpeg_to_wav_mono_16k(audio_bytes: bytes, suffix: str = ".webm") -> bytes:
             ) from exc
         if proc.returncode != 0 or not dst.exists():
             stderr = (proc.stderr or b"").decode("utf-8", errors="ignore")[-400:]
+            if stderr:
+                logger.warning("ffmpeg conversion error: %s", stderr)
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Could not process the audio recording. {stderr or 'Please try WAV format or type your question.'}",
+                detail="Could not process the audio recording. Please try WAV format or type your question.",
             )
         return dst.read_bytes()
 
@@ -145,10 +147,7 @@ class EthioASREngine:
             import torch  # noqa: F401
             import transformers  # noqa: F401
         except Exception as exc:  # pragma: no cover - depends on optional install
-            self._load_error = (
-                "ASR dependencies missing. Install with: "
-                "pip install -r backend/requirements-asr.txt"
-            )
+            self._load_error = "Local speech recognition dependencies are not installed on this server."
             logger.info("ASR unavailable: %s (%s)", self._load_error, exc)
             return False
         return True
@@ -177,13 +176,10 @@ class EthioASREngine:
                 import torch
                 from transformers import AutoModelForCTC, AutoProcessor
             except Exception as exc:  # pragma: no cover
-                self._load_error = f"ASR dependencies not installed: {exc}"
+                self._load_error = "Local speech recognition dependencies are not installed."
                 raise HTTPException(
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                    detail=(
-                        "Amharic server speech recognition is not installed. "
-                        "Run: pip install -r backend/requirements-asr.txt — or type your question."
-                    ),
+                    detail="Amharic server speech recognition is unavailable on this server. Please type your question.",
                 ) from exc
 
             device = settings.asr_device
@@ -306,7 +302,7 @@ def _transcribe_with_gemini(audio_bytes: bytes, mime_type: str, language_code: s
     if not api_key:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Amharic server speech recognition is not installed and GEMINI_API_KEY is not set.",
+            detail="Cloud speech recognition is unavailable on this server right now.",
         )
 
     lang_name = "Amharic (አማርኛ)" if language_code == "am" else "English"
@@ -336,9 +332,13 @@ def _transcribe_with_gemini(audio_bytes: bytes, mime_type: str, language_code: s
     last_err: Optional[Exception] = None
     with httpx.Client(timeout=20.0) as client:
         for model_name in dict.fromkeys(models):
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
             try:
-                resp = client.post(url, json=payload)
+                resp = client.post(
+                    url,
+                    headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+                    json=payload,
+                )
                 if resp.status_code in {404, 429, 502, 503}:
                     continue
                 resp.raise_for_status()
@@ -727,7 +727,7 @@ async def _synthesize_with_addis_tts(
     settings = get_settings()
     api_key = (settings.addis_api_key or "").strip()
     if not api_key or language_code not in _ADDIS_TTS_VOICE_CANDIDATES:
-        return None, None, "ADDIS_API_KEY not configured" if not api_key else f"Addis AI TTS does not support '{language_code}'"
+        return None, None, "Addis TTS provider not configured" if not api_key else f"Addis AI TTS does not support '{language_code}'"
 
     base = settings.addis_base_url.rstrip("/")
     if not base.endswith("/api/v1"):

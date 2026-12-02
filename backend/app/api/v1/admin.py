@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.api.v1.deps import require_admin
@@ -33,6 +33,15 @@ class LanguageUpdateRequest(BaseModel):
     is_active: bool
 
 
+def _validate_http_url(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not (cleaned.startswith("https://") or cleaned.startswith("http://")):
+        raise ValueError("Resource URL must start with https:// or http://.")
+    return cleaned
+
+
 class ResourceCreateRequest(BaseModel):
     topic_id: str = Field(..., min_length=1, max_length=100)
     title: str = Field(..., min_length=1, max_length=255)
@@ -40,6 +49,11 @@ class ResourceCreateRequest(BaseModel):
     content: Optional[str] = None
     verified: bool = True
     is_active: bool = True
+
+    @field_validator("source_url")
+    @classmethod
+    def check_source_url(cls, v: str) -> str:
+        return _validate_http_url(v) or ""
 
 
 class ResourceUpdateRequest(BaseModel):
@@ -49,6 +63,11 @@ class ResourceUpdateRequest(BaseModel):
     verified: Optional[bool] = None
     is_active: Optional[bool] = None
     topic_id: Optional[str] = Field(default=None, min_length=1, max_length=100)
+
+    @field_validator("source_url")
+    @classmethod
+    def check_source_url(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_http_url(v)
 
 
 class FeedbackStatusUpdateRequest(BaseModel):

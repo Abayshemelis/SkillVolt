@@ -27,6 +27,11 @@ import { api } from "../services/api";
 import AnalyticsDashboard from "./AnalyticsDashboard";
 import ThemeToggle from "./ThemeToggle";
 
+function safeExternalHref(url) {
+  const clean = String(url || "").trim();
+  return clean.startsWith("https://") || clean.startsWith("http://") ? clean : "#";
+}
+
 function getInitials(email = "") {
   const local = String(email).split("@")[0] || "U";
   const parts = local.split(/[._-]+/).filter(Boolean);
@@ -1200,9 +1205,9 @@ export default function AdminPanel({
                     >
                       <div className="min-w-0">
                         <a
-                          href={r.source_url}
+                          href={safeExternalHref(r.source_url)}
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noopener noreferrer"
                           className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-900 hover:text-indigo-700 truncate max-w-full"
                         >
                           <span className="truncate">{r.title}</span>

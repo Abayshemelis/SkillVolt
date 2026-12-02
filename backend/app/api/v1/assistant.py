@@ -33,23 +33,31 @@ def _persist_turn(
     input_type: str,
     ai_dict: dict,
 ) -> tuple[Optional[str], Optional[str]]:
-    """Persist conversation turn when a conversation_id or authenticated user is present."""
+    """Persist conversation turn strictly for a conversation owned by the authenticated user."""
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required.",
+        )
+
     conv: Optional[Conversation] = None
     if conversation_id:
         conv = db.query(Conversation).filter(Conversation.id == conversation_id).first()
-        if conv and conv.user_id and (user is None or conv.user_id != user.id):
+        if conv is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Conversation not found.",
+            )
+        if conv.user_id != user.id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You do not have access to this conversation.",
             )
-    elif user is not None:
+    else:
         title = user_text[:60] + ("..." if len(user_text) > 60 else "")
         conv = Conversation(user_id=user.id, title=title or "Learning Session")
         db.add(conv)
         db.flush()
-
-    if conv is None:
-        return None, None
 
     user_msg = Message(
         conversation_id=conv.id,
@@ -85,10 +93,11 @@ async def submit_chat_question(
     history = [{"sender": m.sender, "content": m.content} for m in payload.history]
     if not history and payload.conversation_id:
         conv = db.query(Conversation).filter(Conversation.id == payload.conversation_id).first()
-        if conv:
-            if conv.user_id and (current_user is None or conv.user_id != current_user.id):
-                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied.")
-            history = [{"sender": m.sender, "content": m.content} for m in conv.messages[-8:]]
+        if conv is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
+        if conv.user_id != current_user.id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied.")
+        history = [{"sender": m.sender, "content": m.content} for m in conv.messages[-8:]]
 
     req = TeachingRequest(
         message=payload.message,
@@ -173,8 +182,7 @@ async def submit_voice_question(
         return {
             "status": "transcription_unavailable",
             "message": (
-                "No spoken text was recognized. For Amharic, install server ASR "
-                "(pip install -r backend/requirements-asr.txt), speak again, or type your question."
+                "No spoken text was recognized. Please try speaking again or type your question."
                 if explanation_language == "am"
                 else "No spoken text transcript was received. Please use browser speech recognition "
                 "or type your question in the text box."
@@ -267,6 +275,22 @@ def submit_feedback(
     comment = payload.comment.strip() if payload.comment else None
     existing = None
     if payload.message_id:
+        target_msg = db.query(Message).filter(Message.id == payload.message_id).first()
+        if target_msg is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Target message not found.",
+            )
+        target_conv = (
+            db.query(Conversation)
+            .filter(Conversation.id == target_msg.conversation_id)
+            .first()
+        )
+        if target_conv is None or target_conv.user_id != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You can only submit feedback for your own conversation messages.",
+            )
         existing = (
             db.query(FeedbackRecord)
             .filter(

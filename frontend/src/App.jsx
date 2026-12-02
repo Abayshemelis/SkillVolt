@@ -26,6 +26,31 @@ const VIEW_TO_PATH = Object.fromEntries(
   Object.entries(PATH_TO_VIEW).map(([p, v]) => [v, p])
 );
 const PROTECTED_VIEWS = new Set(["learn", "topics", "dashboard", "admin"]);
+const PUBLIC_SEO_META = {
+  landing: {
+    title: "SkillVolt — Technology Should Speak Your Language",
+    description:
+      "Learn technology clearly in Amharic, English, Afaan Oromo, Tigrinya, Somali, and Sidama with SkillVolt's AI Tech Tutor.",
+  },
+  about: {
+    title: "About SkillVolt — Multilingual AI Tech Learning",
+    description:
+      "Learn about SkillVolt's mission to make technology education accessible, interactive, and multilingual.",
+  },
+  contact: {
+    title: "Contact SkillVolt — Get Support & Share Feedback",
+    description:
+      "Contact the SkillVolt team for support, partnership questions, or multilingual learning feedback.",
+  },
+};
+const PRIVATE_TITLES = {
+  login: "Sign In — SkillVolt",
+  learn: "AI Tech Tutor — SkillVolt",
+  topics: "Topics & Quizzes — SkillVolt",
+  dashboard: "Learning Dashboard — SkillVolt",
+  admin: "Admin Workspace — SkillVolt",
+  notfound: "Page Not Found — SkillVolt",
+};
 const ALLOWED_NEXT_PATHS = new Set(["/", "/learn", "/topics", "/dashboard", "/admin", "/about", "/contact"]);
 const PENDING_QUESTION_KEY = "skillvolt_pending_question";
 
@@ -94,6 +119,50 @@ export default function App() {
       localStorage.setItem("skillvolt_theme", theme);
     } catch {}
   }, [theme]);
+
+  // Synchronize per-route SEO metadata (index public pages only; noindex private/auth/404 views)
+  useEffect(() => {
+    const publicMeta = PUBLIC_SEO_META[view];
+    const isPublicIndexable = Boolean(publicMeta);
+
+    document.title = publicMeta
+      ? publicMeta.title
+      : PRIVATE_TITLES[view] || "SkillVolt";
+
+    let robotsTag = document.querySelector('meta[name="robots"]');
+    if (!robotsTag) {
+      robotsTag = document.createElement("meta");
+      robotsTag.setAttribute("name", "robots");
+      document.head.appendChild(robotsTag);
+    }
+    robotsTag.setAttribute(
+      "content",
+      isPublicIndexable ? "index, follow" : "noindex, nofollow, noarchive"
+    );
+
+    let descTag = document.querySelector('meta[name="description"]');
+    if (publicMeta) {
+      if (!descTag) {
+        descTag = document.createElement("meta");
+        descTag.setAttribute("name", "description");
+        document.head.appendChild(descTag);
+      }
+      descTag.setAttribute("content", publicMeta.description);
+    }
+
+    let canonicalTag = document.querySelector('link[rel="canonical"]');
+    if (isPublicIndexable) {
+      if (!canonicalTag) {
+        canonicalTag = document.createElement("link");
+        canonicalTag.setAttribute("rel", "canonical");
+        document.head.appendChild(canonicalTag);
+      }
+      const path = VIEW_TO_PATH[view] || "/";
+      canonicalTag.setAttribute("href", `${window.location.origin}${path}`);
+    } else if (canonicalTag) {
+      canonicalTag.remove();
+    }
+  }, [view]);
 
   const toggleTheme = () => setTheme((prev) => (prev === "dark" ? "light" : "dark"));
 

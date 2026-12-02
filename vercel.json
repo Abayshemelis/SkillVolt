@@ -12,7 +12,15 @@
       "destination": "/api/index.py"
     },
     {
-      "source": "/((?!api/|health|assets/|favicon.ico).*)",
+      "source": "/robots.txt",
+      "destination": "/api/index.py"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/index.py"
+    },
+    {
+      "source": "/((?!api/|health|robots\\.txt|sitemap\\.xml|assets/|favicon.ico).*)",
       "destination": "/index.html"
     }
   ]

@@ -45,7 +45,7 @@ const ERROR_MESSAGES = {
     am: "የመግቢያ ጊዜው አልፎበታል። እባክዎ እንደገና ይሞክሩ።",
   },
   oauth_not_configured: {
-    en: "Google Sign-In is not configured on this server yet. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in the backend environment.",
+    en: "Google Sign-In is currently unavailable on this server. Please contact an administrator.",
     am: "የGoogle መግቢያ በሰርቨሩ ላይ ገና አልተዋቀረም።",
   },
   auth_failed: {

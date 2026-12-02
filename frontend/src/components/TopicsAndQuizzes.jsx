@@ -4,6 +4,11 @@ import { api } from "../services/api";
 import Footer from "./Footer";
 import PublicNavbar from "./PublicNavbar";
 
+function safeExternalHref(url) {
+  const clean = String(url || "").trim();
+  return clean.startsWith("https://") || clean.startsWith("http://") ? clean : "#";
+}
+
 export default function TopicsAndQuizzes({
   language,
   onLanguageChange,
@@ -91,18 +96,20 @@ export default function TopicsAndQuizzes({
 
                   {topic.resources?.length > 0 && (
                     <div className="mt-3 flex flex-wrap gap-2">
-                      {topic.resources.map((r) => (
-                        <a
-                          key={r.source_url}
-                          href={r.source_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:underline"
-                        >
-                          <ExternalLink className="w-3 h-3" />
-                          {r.title}
-                        </a>
-                      ))}
+                      {topic.resources
+                        .filter((r) => safeExternalHref(r.source_url) !== "#")
+                        .map((r) => (
+                          <a
+                            key={r.source_url}
+                            href={safeExternalHref(r.source_url)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:underline"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            {r.title}
+                          </a>
+                        ))}
                     </div>
                   )}
                 </div>

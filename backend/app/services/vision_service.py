@@ -379,7 +379,7 @@ def _fallback_image_response(
         steps = [
             "Check any error code, button label, or URL visible in the screenshot.",
             "Paste or type that text into the chat box so I can walk you through fixing it.",
-            "To enable automatic screenshot reading, configure `LLM_API_KEY` or `OPENROUTER_API_KEY` in the backend `.env`.",
+            "Ask an administrator to configure a vision AI provider if automatic screenshot reading is needed.",
         ]
         follow_ups = [
             "How do I read a software error message?",
