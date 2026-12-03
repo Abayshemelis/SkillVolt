@@ -3048,6 +3048,54 @@ def test_native_gemini_chat_provider_streaming_and_thinking_cache(client: TestCl
         )
         assert r2.status_code == 200
         assert [c["thinkingLevel"] for c in captured_calls] == ["MINIMAL", "LOW", "LOW"]
+
+        # Timed-out primary model fails over to gemini-3.5-flash-lite and cools down primary
+        captured_models = []
+
+        def fake_timeout_then_lite(self_client, method, url, **kwargs):
+            model_id = url.split("/models/")[1].split(":")[0]
+            captured_models.append(model_id)
+            req = httpx.Request(method, url)
+            if model_id == "gemini-3.8-flash":
+                raise TimeoutError("slow primary model")
+            return _Ctx(
+                _StreamResp(
+                    200,
+                    lines=[
+                        'data: {"candidates":[{"content":{"parts":[{"text":"{\\"answer\\": \\"Lite model fast answer.\\"}"}]}}]}'
+                    ],
+                    req=req,
+                )
+            )
+
+        monkeypatch.setattr(httpx.AsyncClient, "stream", fake_timeout_then_lite)
+        r3 = client.post(
+            "/api/v1/assistant/chat/stream",
+            headers=headers_a,
+            json={"message": "What is SSH?", "explanation_language": "en"},
+        )
+        assert r3.status_code == 200
+        assert captured_models == ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+        ev3 = [
+            json.loads(line[5:].strip())
+            for line in r3.text.splitlines()
+            if line.startswith("data:") and line[5:].strip()
+        ]
+        assert any(
+            e.get("type") == "done" and e["response"]["answer"] == "Lite model fast answer."
+            for e in ev3
+        )
+
+        # Follow-up skips cooled-down gemini-3.8-flash completely
+        captured_models.clear()
+        r4 = client.post(
+            "/api/v1/assistant/chat/stream",
+            headers=headers_a,
+            json={"message": "What is SFTP?", "explanation_language": "en"},
+        )
+        assert r4.status_code == 200
+        assert captured_models == ["gemini-3.5-flash-lite"]
     finally:
         ai_engine._UNAVAILABLE_MODEL_UNTIL.clear()
         ai_engine._GEMINI_THINKING_MODES.clear()
+        ai_engine._ADDIS_CHAT_COOLDOWN_UNTIL = 0.0

@@ -37,6 +37,7 @@ _LOOP_ASYNC_CLIENTS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 _UNAVAILABLE_MODEL_UNTIL: Dict[tuple[str, str], float] = {}
 _UNSUPPORTED_REASONING_MODELS: set[tuple[str, str]] = set()
 _GEMINI_THINKING_MODES: Dict[tuple[str, str], Optional[str]] = {}
+_ADDIS_CHAT_COOLDOWN_UNTIL: float = 0.0
 _MODEL_COOLDOWN_SECONDS = 120.0
 
 
@@ -693,9 +694,9 @@ class GeminiNativeChatProvider(AIProvider):
         if use_json_mime:
             gen_config["responseMimeType"] = "application/json"
         if thinking_mode == "minimal":
-            gen_config["thinkingConfig"] = {"thinkingLevel": "MINIMAL", "includeThoughts": False}
+            gen_config["thinkingConfig"] = {"thinkingLevel": "MINIMAL"}
         elif thinking_mode == "low":
-            gen_config["thinkingConfig"] = {"thinkingLevel": "LOW", "includeThoughts": False}
+            gen_config["thinkingConfig"] = {"thinkingLevel": "LOW"}
         elif thinking_mode == "budget_0":
             gen_config["thinkingConfig"] = {"thinkingBudget": 0}
         return {
@@ -730,12 +731,16 @@ class GeminiNativeChatProvider(AIProvider):
     async def generate(self, req: TeachingRequest) -> TeachingResponse:
         system_prompt, contents, headers, models_to_try, client, max_tokens = self._prepare_parts(req)
         last_error: Optional[Exception] = None
-        deadline = time.monotonic() + max(float(self.timeout), 10.0)
+        attempted: List[str] = []
+        deadline = time.monotonic() + max(float(self.timeout), 16.0)
 
-        for model_name in models_to_try:
+        for idx, model_name in enumerate(models_to_try):
             remaining = deadline - time.monotonic()
             if remaining < 1.5 and last_error is not None:
                 break
+            has_next = idx + 1 < len(models_to_try)
+            per_model_budget = min(remaining, 6.0 if has_next else 9.0)
+            attempted.append(model_name)
             url = f"{self.base_url}/models/{model_name}:generateContent"
             should_try_next_model = False
 
@@ -746,7 +751,7 @@ class GeminiNativeChatProvider(AIProvider):
                 try:
                     response = await asyncio.wait_for(
                         client.post(url, headers=headers, json=payload),
-                        timeout=max(deadline - time.monotonic(), 1.5),
+                        timeout=max(per_model_budget, 2.0),
                     )
                     if response.status_code == 400 and thinking_mode is None:
                         # Retry once without responseMimeType if unsupported
@@ -755,10 +760,13 @@ class GeminiNativeChatProvider(AIProvider):
                         )
                         response = await asyncio.wait_for(
                             client.post(url, headers=headers, json=payload),
-                            timeout=max(deadline - time.monotonic(), 1.5),
+                            timeout=max(per_model_budget, 2.0),
                         )
                 except (TimeoutError, asyncio.TimeoutError, httpx.TimeoutException, httpx.TransportError) as exc:
-                    last_error = exc
+                    _UNAVAILABLE_MODEL_UNTIL[(self.base_url, model_name)] = (
+                        time.monotonic() + _MODEL_COOLDOWN_SECONDS
+                    )
+                    last_error = TimeoutError(f"{type(exc).__name__} on [{', '.join(attempted)}]")
                     should_try_next_model = True
                     break
 
@@ -787,12 +795,17 @@ class GeminiNativeChatProvider(AIProvider):
         """Stream live 'answer' tokens via native Gemini :streamGenerateContent?alt=sse."""
         system_prompt, contents, headers, models_to_try, client, max_tokens = self._prepare_parts(req)
         last_error: Optional[Exception] = None
-        deadline = time.monotonic() + max(float(self.timeout), 10.0)
+        attempted: List[str] = []
+        deadline = time.monotonic() + max(float(self.timeout), 16.0)
 
-        for model_name in models_to_try:
+        for idx, model_name in enumerate(models_to_try):
             remaining = deadline - time.monotonic()
             if remaining < 1.5 and last_error is not None:
                 break
+            has_next = idx + 1 < len(models_to_try)
+            # Fail over fast from slow primary model so gemini-3.5-flash-lite gets a clean turn
+            per_model_budget = min(remaining, 6.0 if has_next else 9.0)
+            attempted.append(model_name)
             url = f"{self.base_url}/models/{model_name}:streamGenerateContent?alt=sse"
             should_try_next_model = False
 
@@ -804,7 +817,7 @@ class GeminiNativeChatProvider(AIProvider):
                 emitted_len = 0
                 retry_thinking = False
                 try:
-                    async with asyncio.timeout(max(deadline - time.monotonic(), 1.5)):
+                    async with asyncio.timeout(max(per_model_budget, 2.0)) as cm:
                         async with client.stream("POST", url, headers=headers, json=payload) as response:
                             if response.status_code == 400 and thinking_mode is not None:
                                 retry_thinking = True
@@ -827,6 +840,11 @@ class GeminiNativeChatProvider(AIProvider):
                                     delta = self._extract_non_thought_text(chunk_json)
                                     if not delta:
                                         continue
+                                    if not accumulated:
+                                        # Once tokens start arriving, allow remaining total budget to finish reading
+                                        cm.reschedule(
+                                            asyncio.get_running_loop().time() + max(deadline - time.monotonic(), 4.0)
+                                        )
                                     accumulated.append(delta)
                                     live = _extract_live_answer_prefix("".join(accumulated))
                                     if live and len(live) > emitted_len:
@@ -847,9 +865,12 @@ class GeminiNativeChatProvider(AIProvider):
                     }
                     return
                 except (TimeoutError, asyncio.TimeoutError, httpx.TimeoutException, httpx.TransportError) as exc:
-                    last_error = exc
                     if accumulated:
                         raise
+                    _UNAVAILABLE_MODEL_UNTIL[(self.base_url, model_name)] = (
+                        time.monotonic() + _MODEL_COOLDOWN_SECONDS
+                    )
+                    last_error = TimeoutError(f"{type(exc).__name__} on [{', '.join(attempted)}]")
                     should_try_next_model = True
                     break
 
@@ -1237,21 +1258,30 @@ class AITeachingEngine:
         llm = settings.resolve_llm(language_code)
         if not llm["api_key"]:
             return None
-        if llm["provider"] == "addis":
+        if llm["provider"] == "addis" and time.monotonic() >= _ADDIS_CHAT_COOLDOWN_UNTIL:
             return AddisAIProvider(
                 api_key=llm["api_key"],
                 base_url=llm["base_url"],
-                timeout=min(max(settings.llm_timeout_seconds, 8.0), 10.0),
+                timeout=min(max(settings.llm_timeout_seconds, 6.0), 8.5),
             )
+        if llm["provider"] == "addis":
+            # Addis recently timed out; bypass cooldown by falling through to secondary LLM if configured
+            llm = settings.resolve_llm("en")
+            if not llm["api_key"] or llm["provider"] == "addis":
+                return AddisAIProvider(
+                    api_key=settings.addis_api_key.strip(),
+                    base_url=settings.addis_base_url,
+                    timeout=8.5,
+                )
         retired = {"gemini-1.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite", "google/gemini-2.0-flash-001"}
         if llm["provider"] == "gemini":
-            fallback_models = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
+            fallback_models = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"]
             primary_model = llm["model"] if llm["model"] not in retired else fallback_models[0]
             return GeminiNativeChatProvider(
                 api_key=llm["api_key"],
                 base_url=llm["base_url"],
                 model=primary_model,
-                timeout=min(max(settings.llm_timeout_seconds, 10.0), 12.0),
+                timeout=min(max(settings.llm_timeout_seconds, 12.0), 16.0),
                 fallback_models=fallback_models,
             )
         elif llm["provider"] == "openrouter":
@@ -1269,6 +1299,7 @@ class AITeachingEngine:
         )
 
     async def teach(self, req: TeachingRequest) -> TeachingResponse:
+        global _ADDIS_CHAT_COOLDOWN_UNTIL
         primary = self._resolve_primary(req.explanation_language)
         if primary is None:
             return await self.fallback.generate(req)
@@ -1277,12 +1308,14 @@ class AITeachingEngine:
         except Exception as exc:
             # If Addis AI fails for a local language and Gemini/OpenRouter is also configured, try it next
             if isinstance(primary, AddisAIProvider):
+                if isinstance(exc, (TimeoutError, asyncio.TimeoutError, httpx.TimeoutException, httpx.TransportError)):
+                    _ADDIS_CHAT_COOLDOWN_UNTIL = time.monotonic() + 60.0
                 secondary = self._resolve_primary("en")
                 if secondary is not None and not isinstance(secondary, AddisAIProvider):
                     try:
                         return await secondary.generate(req)
-                    except Exception:
-                        pass
+                    except Exception as sec_exc:
+                        exc = sec_exc
             # Graceful degradation with transparent error notice (NFR-16, TC-12)
             fallback_resp = await self.fallback.generate(req)
             raw_err = str(exc) if str(exc) else ""
@@ -1306,6 +1339,7 @@ class AITeachingEngine:
 
     async def teach_stream(self, req: TeachingRequest) -> AsyncIterator[Dict[str, Any]]:
         """Yield progressive delta chunks when supported, always terminating with a TeachingResponse."""
+        global _ADDIS_CHAT_COOLDOWN_UNTIL
         primary = self._resolve_primary(req.explanation_language)
         if primary is None:
             yield {"type": "response", "response": await self.fallback.generate(req)}
@@ -1318,11 +1352,13 @@ class AITeachingEngine:
                     "type": "response",
                     "response": await asyncio.wait_for(
                         primary.generate(req),
-                        timeout=min(max(float(primary.timeout), 6.0), 9.0),
+                        timeout=min(max(float(primary.timeout), 6.0), 8.5),
                     ),
                 }
                 return
             except Exception as exc:
+                if isinstance(exc, (TimeoutError, asyncio.TimeoutError, httpx.TimeoutException, httpx.TransportError)):
+                    _ADDIS_CHAT_COOLDOWN_UNTIL = time.monotonic() + 60.0
                 secondary = self._resolve_primary("en")
                 if isinstance(secondary, (GeminiNativeChatProvider, OpenAICompatibleProvider)):
                     active_provider = secondary
