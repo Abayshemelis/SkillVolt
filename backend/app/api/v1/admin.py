@@ -20,7 +20,7 @@ from app.db.models import (
     User,
 )
 from app.services.languages import LANGUAGES, get_language
-from app.services.notification_service import notify_learner_reply
+from app.services.notification_service import dispatch_external_admin_alert, notify_learner_reply
 
 router = APIRouter(prefix="/admin", tags=["Administration"])
 
@@ -423,3 +423,18 @@ def service_monitoring(
             "active_languages": db.query(Language).filter(Language.is_active.is_(True)).count(),
         },
     }
+
+
+@router.post("/notifications/test-alerts")
+def test_external_alerts(
+    _admin: User = Depends(require_admin),
+):
+    """Send a diagnostic test ping to configured Telegram and Resend alert channels."""
+    settings = get_settings()
+    return dispatch_external_admin_alert(
+        kind="contact_submitted",
+        title="SkillVolt Alert Connection Test",
+        body="Live diagnostic alert triggered from Admin Console -> System Health.",
+        target_section="monitoring",
+        settings=settings,
+    )

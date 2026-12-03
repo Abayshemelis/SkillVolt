@@ -2621,3 +2621,37 @@ def test_notifications_bell_triggers_isolation_and_telegram_email_alerts(client:
     assert mon_json["service"]["email_alerts_configured"] is True
     assert "telegram-secret-token" not in mon.text
     assert "re_test_secret_key" not in mon.text
+
+    # 5. Admin diagnostic test-alerts endpoint: RBAC, bot-prefix/quote cleanup, and actionable error reporting
+    assert (
+        client.post("/api/v1/admin/notifications/test-alerts", headers=learner_a_headers).status_code
+        == 403
+    )
+
+    prefixed_settings = Settings(
+        database_url="sqlite:///./test_skillvolt.db",
+        secret_key="test-secret-key-notifications",
+        admin_email="ops@skillvolt.org",
+        telegram_bot_token=' "bot123456:telegram-secret-token" ',
+        telegram_chat_id='"-100998877"',
+    )
+    monkeypatch.setattr(admin_api, "get_settings", lambda: prefixed_settings)
+
+    def fake_tg_forbidden(url, **kwargs):
+        assert url == "https://api.telegram.org/bot123456:telegram-secret-token/sendMessage"
+        assert kwargs["json"]["chat_id"] == "-100998877"
+        return httpx.Response(
+            403,
+            json={"ok": False, "description": "Forbidden: bot can't initiate conversation with a user"},
+            request=httpx.Request("POST", url),
+        )
+
+    monkeypatch.setattr(httpx, "post", fake_tg_forbidden)
+    diag = client.post("/api/v1/admin/notifications/test-alerts", headers=admin_headers)
+    assert diag.status_code == 200
+    diag_json = diag.json()
+    assert diag_json["telegram"]["configured"] is True
+    assert diag_json["telegram"]["ok"] is False
+    assert diag_json["telegram"]["status_code"] == 403
+    assert "bot can't initiate conversation" in diag_json["telegram"]["detail"]
+    assert "telegram-secret-token" not in diag.text

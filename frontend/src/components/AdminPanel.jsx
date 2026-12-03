@@ -93,6 +93,8 @@ export default function AdminPanel({
   const [busyItemId, setBusyItemId] = useState(null);
   const [replyDrafts, setReplyDrafts] = useState({});
   const [contactReplyDrafts, setContactReplyDrafts] = useState({});
+  const [testingAlerts, setTestingAlerts] = useState(false);
+  const [alertTestResult, setAlertTestResult] = useState(null);
   const [newResource, setNewResource] = useState({
     topic_id: "computer-fundamentals",
     title: "",
@@ -1770,6 +1772,72 @@ export default function AdminPanel({
                       </dd>
                     </div>
                   </dl>
+
+                  <div className="pt-2 border-t border-slate-100 space-y-3">
+                    <button
+                      type="button"
+                      disabled={testingAlerts}
+                      onClick={async () => {
+                        setTestingAlerts(true);
+                        setAlertTestResult(null);
+                        try {
+                          const res = await api.adminTestAlerts();
+                          setAlertTestResult(res);
+                        } catch (err) {
+                          setAlertTestResult({ error: err.message || "Alert test failed." });
+                        } finally {
+                          setTestingAlerts(false);
+                        }
+                      }}
+                      className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold transition"
+                    >
+                      {testingAlerts ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>{isAm ? "በመላክ ላይ..." : "Testing Alert Channels..."}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Send className="w-3.5 h-3.5" />
+                          <span>{isAm ? "የሙከራ ማሳወቂያ ላክ" : "Send Test Alert"}</span>
+                        </>
+                      )}
+                    </button>
+
+                    {alertTestResult && (
+                      <div className="space-y-2 text-xs">
+                        {alertTestResult.error ? (
+                          <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800">
+                            {alertTestResult.error}
+                          </div>
+                        ) : (
+                          ["telegram", "email"].map((channel) => {
+                            const item = alertTestResult[channel];
+                            if (!item) return null;
+                            const label = channel === "telegram" ? "Telegram" : "Email (Resend)";
+                            return (
+                              <div
+                                key={channel}
+                                className={`p-2.5 rounded-xl border flex items-start justify-between gap-2 ${
+                                  !item.configured
+                                    ? "bg-slate-50 border-slate-200 text-slate-600"
+                                    : item.ok
+                                      ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                                      : "bg-rose-50 border-rose-200 text-rose-800"
+                                }`}
+                              >
+                                <span className="font-semibold shrink-0">{label}</span>
+                                <span className="text-right break-words">
+                                  {item.detail}
+                                  {!item.ok && item.status_code ? ` (HTTP ${item.status_code})` : ""}
+                                </span>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 space-y-4">

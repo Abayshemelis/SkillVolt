@@ -179,6 +179,8 @@ export const api = {
     }),
   getDashboard: () => request("/dashboard"),
   adminMonitoring: () => request("/admin/monitoring"),
+  adminTestAlerts: () =>
+    request("/admin/notifications/test-alerts", { method: "POST" }),
   adminUsers: () => request("/admin/users"),
   adminUpdateUser: (userId, payload) =>
     request(`/admin/users/${userId}`, {

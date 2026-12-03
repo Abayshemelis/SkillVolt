@@ -29,6 +29,37 @@ def _truncate(text: str, limit: int = 240) -> str:
     return clean[: limit - 3] + "..."
 
 
+def _clean_env_value(value: str) -> str:
+    cleaned = str(value or "").strip()
+    if len(cleaned) >= 2 and (
+        (cleaned[0] == '"' and cleaned[-1] == '"')
+        or (cleaned[0] == "'" and cleaned[-1] == "'")
+    ):
+        cleaned = cleaned[1:-1].strip()
+    return cleaned
+
+
+def _normalize_telegram_token(raw_token: str) -> str:
+    token = _clean_env_value(raw_token)
+    if token.lower().startswith("bot") and ":" in token:
+        candidate = token[3:]
+        if candidate.split(":", 1)[0].isdigit():
+            return candidate
+    return token
+
+
+def _extract_error_detail(resp: httpx.Response, fallback: str) -> str:
+    try:
+        payload = resp.json()
+        if isinstance(payload, dict):
+            msg = payload.get("description") or payload.get("message") or payload.get("error")
+            if isinstance(msg, str) and msg.strip():
+                return msg.strip()
+    except Exception:
+        pass
+    return fallback
+
+
 def dispatch_external_admin_alert(
     *,
     kind: str,
@@ -36,19 +67,23 @@ def dispatch_external_admin_alert(
     body: str,
     target_section: str = "inbox",
     settings: Optional[Settings] = None,
-) -> None:
+) -> dict:
     """Send optional Telegram Bot and/or Resend HTTPS email alert without raising."""
     cfg = settings or get_settings()
+    results = {
+        "telegram": {"configured": cfg.telegram_alerts_configured, "ok": False, "status_code": None, "detail": "Not configured"},
+        "email": {"configured": cfg.email_alerts_configured, "ok": False, "status_code": None, "detail": "Not configured"},
+    }
     if not (cfg.telegram_alerts_configured or cfg.email_alerts_configured):
-        return
+        return results
 
     icon = _ADMIN_KIND_EMOJIS.get(kind, "🔔")
     admin_url = f"{cfg.effective_frontend_url}/admin" if cfg.effective_frontend_url else "/admin"
     plain_message = f"{icon} SkillVolt Alert — {title}\n\n{body}\n\nOpen Admin Console ({target_section}): {admin_url}"
 
     if cfg.telegram_alerts_configured:
-        bot_token = cfg.telegram_bot_token.strip()
-        chat_id = cfg.telegram_chat_id.strip()
+        bot_token = _normalize_telegram_token(cfg.telegram_bot_token)
+        chat_id = _clean_env_value(cfg.telegram_chat_id)
         try:
             resp = httpx.post(
                 f"https://api.telegram.org/bot{bot_token}/sendMessage",
@@ -57,17 +92,25 @@ def dispatch_external_admin_alert(
                     "text": plain_message,
                     "disable_web_page_preview": True,
                 },
-                timeout=4.0,
+                timeout=10.0,
             )
+            results["telegram"]["status_code"] = resp.status_code
             if resp.status_code >= 400:
-                logger.warning("Telegram admin alert returned status %s", resp.status_code)
+                detail = _extract_error_detail(resp, f"HTTP {resp.status_code}")
+                results["telegram"]["detail"] = detail
+                logger.warning("Telegram admin alert returned status %s: %s", resp.status_code, detail)
+            else:
+                results["telegram"]["ok"] = True
+                results["telegram"]["detail"] = "Delivered to Telegram"
         except Exception as exc:
-            logger.warning("Telegram admin alert failed: %s", exc.__class__.__name__)
+            err_name = exc.__class__.__name__
+            results["telegram"]["detail"] = f"Network error ({err_name})"
+            logger.warning("Telegram admin alert failed: %s", err_name)
 
     if cfg.email_alerts_configured:
-        api_key = cfg.resend_api_key.strip()
-        to_email = cfg.effective_alert_email_to
-        from_email = (cfg.resend_from_email or "SkillVolt Alerts <onboarding@resend.dev>").strip()
+        api_key = _clean_env_value(cfg.resend_api_key)
+        to_email = _clean_env_value(cfg.effective_alert_email_to)
+        from_email = _clean_env_value(cfg.resend_from_email) or "SkillVolt Alerts <onboarding@resend.dev>"
         safe_title = html.escape(title)
         safe_body = html.escape(body)
         safe_url = html.escape(admin_url)
@@ -92,12 +135,22 @@ def dispatch_external_admin_alert(
                     "text": plain_message,
                     "html": html_body,
                 },
-                timeout=4.0,
+                timeout=10.0,
             )
+            results["email"]["status_code"] = resp.status_code
             if resp.status_code >= 400:
-                logger.warning("Resend email alert returned status %s", resp.status_code)
+                detail = _extract_error_detail(resp, f"HTTP {resp.status_code}")
+                results["email"]["detail"] = detail
+                logger.warning("Resend email alert returned status %s: %s", resp.status_code, detail)
+            else:
+                results["email"]["ok"] = True
+                results["email"]["detail"] = f"Sent to {to_email}"
         except Exception as exc:
-            logger.warning("Resend email alert failed: %s", exc.__class__.__name__)
+            err_name = exc.__class__.__name__
+            results["email"]["detail"] = f"Network error ({err_name})"
+            logger.warning("Resend email alert failed: %s", err_name)
+
+    return results
 
 
 def notify_admin(
