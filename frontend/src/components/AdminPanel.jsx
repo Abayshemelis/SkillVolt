@@ -8,6 +8,7 @@ import {
   ChevronRight,
   ExternalLink,
   Globe,
+  Home,
   LayoutDashboard,
   Loader2,
   Lock,
@@ -341,19 +342,23 @@ export default function AdminPanel({
       <header className="bg-white border-b border-slate-200 sticky top-0 z-20">
         <div className="w-full px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            {!showTabs && (
-              <>
-                <button
-                  type="button"
-                  onClick={onBackHome}
-                  className="hidden sm:inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 transition shrink-0"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                  <span>{isAm ? "ወደ SkillVolt ተመለስ" : "Back to SkillVolt"}</span>
-                </button>
-                <span className="text-slate-300 hidden sm:inline">/</span>
-              </>
-            )}
+            <button
+              type="button"
+              onClick={onBackHome}
+              className={`${
+                showTabs ? "hidden sm:inline-flex md:hidden" : "hidden sm:inline-flex"
+              } items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 transition shrink-0`}
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>{isAm ? "ወደ ዋናው ገጽ" : "Main Page"}</span>
+            </button>
+            <span
+              className={`text-slate-300 ${
+                showTabs ? "hidden sm:inline md:hidden" : "hidden sm:inline"
+              }`}
+            >
+              /
+            </span>
 
             <div className="inline-flex items-center gap-2.5 min-w-0">
               <span
@@ -365,13 +370,17 @@ export default function AdminPanel({
               </span>
               {showTabs ? (
                 <div className="min-w-0 flex items-center gap-2">
-                  <activeTabItem.icon className="hidden md:inline-block w-4 h-4 text-indigo-600 shrink-0" />
-                  <h1 className="font-semibold text-slate-900 text-sm sm:text-base truncate">
-                    {activeTabItem.label}
-                  </h1>
-                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-600">
-                    {isAm ? "አስተዳደር" : "Admin Console"}
+                  <span className="hidden md:inline-flex w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-200/70 items-center justify-center shrink-0">
+                    <activeTabItem.icon className="w-4 h-4" />
                   </span>
+                  <div className="min-w-0">
+                    <h1 className="font-semibold text-slate-900 text-sm sm:text-base truncate leading-tight">
+                      {activeTabItem.label}
+                    </h1>
+                    <p className="hidden md:block text-[11px] text-slate-500 leading-tight">
+                      {isAm ? "የSkillVolt አስተዳደር ማዕከል" : "SkillVolt Operations Console"}
+                    </p>
+                  </div>
                 </div>
               ) : (
                 <span className="font-semibold text-slate-900 text-sm sm:text-base truncate">
@@ -382,18 +391,29 @@ export default function AdminPanel({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {showTabs && (
+              <button
+                type="button"
+                onClick={onBackHome}
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition"
+                title={isAm ? "ወደ SkillVolt ዋና ገጽ ይሂዱ" : "Go to SkillVolt Main Page"}
+              >
+                <Home className="w-3.5 h-3.5 text-indigo-600" />
+                <span>{isAm ? "ዋና ገጽ" : "Main Page"}</span>
+              </button>
+            )}
             {showTabs && tab !== "analytics" && (
               <button
                 type="button"
                 onClick={loadAll}
                 title={isAm ? "አድስ" : "Refresh"}
                 aria-label="Refresh admin data"
-                className="hidden sm:inline-flex p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition"
+                className="hidden sm:inline-flex p-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition"
               >
                 <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
               </button>
             )}
-            {user && (
+            {user && !showTabs && (
               <span className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-xs text-slate-700 font-medium">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                 {user.email}
@@ -477,7 +497,15 @@ export default function AdminPanel({
                 isDark ? "border-[#262626]" : "border-slate-100"
               }`}
             >
-              <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onBackHome();
+                }}
+                className="flex items-center gap-2.5 min-w-0 text-left rounded-xl p-1 -ml-1 hover:bg-slate-50 transition"
+                title={isAm ? "ወደ SkillVolt ዋና ገጽ" : "Go to SkillVolt Main Page"}
+              >
                 <span className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
                   <Shield className="w-5 h-5" />
                 </span>
@@ -490,10 +518,10 @@ export default function AdminPanel({
                       isDark ? "text-zinc-400" : "text-slate-500"
                     }`}
                   >
-                    {isAm ? "የአስተዳደር ፓነል" : "Control Workspace"}
+                    {isAm ? "ወደ ዋናው ገጽ ተመለስ" : "Back to Main Page"}
                   </div>
                 </div>
-              </div>
+              </button>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
@@ -609,14 +637,14 @@ export default function AdminPanel({
                   setMobileMenuOpen(false);
                   onBackHome();
                 }}
-                className={`w-full inline-flex items-center justify-center gap-2 text-sm font-medium px-4 py-2.5 rounded-2xl border transition ${
+                className={`w-full inline-flex items-center justify-center gap-2 text-sm font-semibold px-4 py-2.5 rounded-2xl border transition ${
                   isDark
                     ? "border-[#2e2e2e] bg-[#1c1c1c] text-zinc-100 hover:bg-[#242424]"
                     : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
                 }`}
               >
-                <ArrowLeft className="w-4 h-4" />
-                <span>{isAm ? "ወደ SkillVolt ተመለስ" : "Back to Learner Site"}</span>
+                <Home className="w-4 h-4 text-indigo-600" />
+                <span>{isAm ? "ወደ ዋና ገጽ ተመለስ" : "Back to Main Page"}</span>
               </button>
               {onOpenDashboard && (
                 <button
@@ -734,29 +762,65 @@ export default function AdminPanel({
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 flex overflow-x-hidden">
-      {/* Persistent Dark-Slate Desktop Operations Sidebar */}
-      <aside className="hidden md:flex md:w-64 lg:w-68 shrink-0 flex-col bg-[#0F172A] text-slate-100 border-r border-slate-800 sticky top-0 h-screen">
-        <div className="px-4 h-16 border-b border-slate-800 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-9 h-9 rounded-xl bg-indigo-500 text-white inline-flex items-center justify-center shadow-xs shrink-0">
-              <Shield className="w-5 h-5" />
+    <div className="min-h-screen bg-slate-50 flex overflow-x-clip">
+      {/* Unified Elevated Desktop Operations Sidebar (supports Light & Soft Black themes seamlessly) */}
+      <aside className="hidden md:flex md:w-64 shrink-0 flex-col bg-white border-r border-slate-200 sticky top-0 h-screen">
+        {/* Clickable Brand Header -> returns to Main Page */}
+        <div className="px-4 h-16 border-b border-slate-100 flex items-center justify-between gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onBackHome}
+            title={isAm ? "ወደ SkillVolt ዋና ገጽ ይሂዱ" : "Go to SkillVolt Main Page"}
+            className="flex items-center gap-2.5 min-w-0 flex-1 text-left rounded-xl px-1.5 py-1.5 -ml-1.5 hover:bg-slate-50 transition group"
+          >
+            <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-indigo-700 text-white inline-flex items-center justify-center shadow-xs shrink-0">
+              <Shield className="w-4 h-4" />
             </span>
-            <div className="min-w-0">
-              <div className="font-bold text-sm text-white truncate">
-                {isAm ? "የአስተዳዳሪ ማዕከል" : "SkillVolt Admin"}
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <span className="font-bold text-sm text-slate-900 tracking-tight truncate">
+                  SkillVolt
+                </span>
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-[10px] font-bold uppercase tracking-wider text-indigo-700 shrink-0">
+                  Admin
+                </span>
               </div>
-              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-indigo-500/20 border border-indigo-400/30 text-[10px] font-bold uppercase tracking-wider text-indigo-200">
-                {isAm ? "አስተዳዳር" : "ADMIN CONSOLE"}
-              </span>
+              <div className="text-[11px] text-slate-500 truncate group-hover:text-indigo-600 transition">
+                {isAm ? "ወደ ዋና ገጽ ↗" : "Visit Main Page ↗"}
+              </div>
             </div>
+          </button>
+        </div>
+
+        {/* Dedicated Quick Navigation: Main Page + Learner View */}
+        <div className="px-3 pt-3 pb-2 border-b border-slate-100 shrink-0">
+          <div className={`grid gap-1.5 ${onOpenDashboard ? "grid-cols-2" : "grid-cols-1"}`}>
+            <button
+              type="button"
+              onClick={onBackHome}
+              className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 text-xs font-semibold text-slate-700 transition"
+            >
+              <Home className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+              <span className="truncate">{isAm ? "ዋና ገጽ" : "Main Page"}</span>
+            </button>
+            {onOpenDashboard && (
+              <button
+                type="button"
+                onClick={onOpenDashboard}
+                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition"
+              >
+                <LayoutDashboard className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                <span className="truncate">{isAm ? "ተማሪ እይታ" : "Learner View"}</span>
+              </button>
+            )}
           </div>
         </div>
 
-        <nav aria-label="Admin sidebar navigation" className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+        {/* Grouped Operations Navigation */}
+        <nav aria-label="Admin sidebar navigation" className="flex-1 overflow-y-auto px-3 py-3.5 space-y-4">
           {navGroups.map((group) => (
             <div key={group.id} className="space-y-1">
-              <div className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <div className="px-2.5 pb-0.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                 {group.title}
               </div>
               {group.items.map((item) => {
@@ -766,24 +830,28 @@ export default function AdminPanel({
                     key={item.id}
                     type="button"
                     onClick={() => selectTab(item.id)}
-                    className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition text-left ${
+                    className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-sm font-medium border transition text-left ${
                       active
-                        ? "bg-indigo-600 text-white shadow-xs"
-                        : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
+                        ? "bg-indigo-50 text-indigo-700 border-indigo-200/80 font-semibold shadow-2xs"
+                        : "bg-transparent border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                     }`}
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
-                      <item.icon className="w-4 h-4 shrink-0" />
+                      <item.icon
+                        className={`w-4 h-4 shrink-0 ${
+                          active ? "text-indigo-600" : "text-slate-400"
+                        }`}
+                      />
                       <span className="truncate">{item.label}</span>
                     </span>
                     {item.count !== null && item.count !== undefined && (
                       <span
                         className={`text-[11px] tabular-nums px-2 py-0.5 rounded-full font-semibold shrink-0 ${
                           active
-                            ? "bg-white/20 text-white"
+                            ? "bg-indigo-600 text-white"
                             : item.urgentCount > 0
-                              ? "bg-amber-500/20 text-amber-200 border border-amber-400/30"
-                              : "bg-slate-800 text-slate-300"
+                              ? "bg-amber-100 text-amber-800 border border-amber-200"
+                              : "bg-slate-100 text-slate-600"
                         }`}
                       >
                         {item.count}
@@ -796,45 +864,40 @@ export default function AdminPanel({
           ))}
         </nav>
 
-        <div className="p-3 border-t border-slate-800 space-y-2 bg-[#0B1220]">
-          <div className="px-2.5 py-2 rounded-xl bg-slate-800/70 border border-slate-700/70">
-            <div className="flex items-center justify-between gap-2">
+        {/* Clean Single-Row Admin Profile & Sign Out Footer */}
+        <div className="p-3 border-t border-slate-100 shrink-0">
+          <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-2.5 py-2 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {user.picture_url ? (
+                <img
+                  src={user.picture_url}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  className="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0"
+                />
+              ) : (
+                <span className="w-8 h-8 rounded-full bg-indigo-600 text-white text-xs font-bold inline-flex items-center justify-center shrink-0">
+                  {getInitials(user.email)}
+                </span>
+              )}
               <div className="min-w-0">
-                <div className="text-xs font-semibold text-white truncate">{user.email}</div>
-                <div className="text-[11px] text-slate-400">
-                  {isAm ? "አስተዳዳሪ መለያ" : "Administrator"}
+                <div className="text-xs font-semibold text-slate-900 truncate">
+                  {user.full_name || user.email}
+                </div>
+                <div className="flex items-center gap-1.5 text-[11px] text-slate-500 truncate">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                  <span className="truncate">{user.email}</span>
                 </div>
               </div>
-              <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
             </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-1.5">
-            <button
-              type="button"
-              onClick={onBackHome}
-              className="w-full inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-slate-200 hover:bg-slate-800 transition"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>{isAm ? "ወደ ዋናው ገጽ" : "Learner Site"}</span>
-            </button>
-            {onOpenDashboard && (
-              <button
-                type="button"
-                onClick={onOpenDashboard}
-                className="w-full inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-slate-200 hover:bg-slate-800 transition"
-              >
-                <LayoutDashboard className="w-3.5 h-3.5" />
-                <span>{isAm ? "የተማሪ ዳሽቦርድ" : "Learner View"}</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={handleSignOut}
-              className="w-full inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-rose-300 hover:bg-rose-500/15 transition"
+              title={isAm ? "ውጣ" : "Sign out"}
+              aria-label="Sign out"
+              className="p-2 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition shrink-0"
             >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>{isAm ? "ውጣ" : "Sign out"}</span>
+              <LogOut className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -843,7 +906,7 @@ export default function AdminPanel({
       <div className="flex-1 min-w-0 flex flex-col">
         {renderShellHeader(true)}
 
-        <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-5">
+        <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-5">
         {error && tab !== "analytics" && (
           <div className="bg-rose-50 border border-rose-200 text-rose-800 text-sm rounded-xl px-4 py-3">
             {error}
