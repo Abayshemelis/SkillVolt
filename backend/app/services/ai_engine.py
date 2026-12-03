@@ -36,6 +36,7 @@ _DANGEROUS_PATTERNS = (
 _LOOP_ASYNC_CLIENTS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 _UNAVAILABLE_MODEL_UNTIL: Dict[tuple[str, str], float] = {}
 _UNSUPPORTED_REASONING_MODELS: set[tuple[str, str]] = set()
+_GEMINI_THINKING_MODES: Dict[tuple[str, str], Optional[str]] = {}
 _MODEL_COOLDOWN_SECONDS = 120.0
 
 
@@ -416,9 +417,9 @@ class OpenAICompatibleProvider(AIProvider):
         self, req: TeachingRequest
     ) -> tuple[List[Dict[str, str]], Dict[str, str], List[str], httpx.AsyncClient, int]:
         messages: List[Dict[str, str]] = [{"role": "system", "content": _build_system_prompt(req)}]
-        for item in req.history[-8:]:
+        for item in req.history[-6:]:
             role = "assistant" if item.get("sender") == "assistant" else "user"
-            content = item.get("content", "").strip()
+            content = item.get("content", "").strip()[:450]
             if content:
                 messages.append({"role": role, "content": content})
         messages.append({"role": "user", "content": req.message})
@@ -476,20 +477,25 @@ class OpenAICompatibleProvider(AIProvider):
     async def generate(self, req: TeachingRequest) -> TeachingResponse:
         messages, headers, models_to_try, client, max_tokens = self._prepare_request_parts(req)
         last_error: Optional[Exception] = None
-        deadline = time.monotonic() + max(float(self.timeout), 14.0)
+        deadline = time.monotonic() + max(float(self.timeout), 10.0)
 
         for model_name in models_to_try:
-            if time.monotonic() >= deadline and last_error is not None:
+            remaining = deadline - time.monotonic()
+            if remaining < 1.5 and last_error is not None:
                 break
             payload = self._build_payload(model_name, messages, max_tokens, stream=False)
             try:
-                response = await client.post(
-                    f"{self.base_url}/chat/completions",
-                    headers=headers,
-                    json=payload,
+                response = await asyncio.wait_for(
+                    client.post(
+                        f"{self.base_url}/chat/completions",
+                        headers=headers,
+                        json=payload,
+                    ),
+                    timeout=max(remaining, 1.5),
                 )
                 if response.status_code == 400 and "reasoning_effort" in payload:
                     _UNSUPPORTED_REASONING_MODELS.add((self.base_url, model_name))
+                    rem2 = max(deadline - time.monotonic(), 1.5)
                     payload = self._build_payload(
                         model_name,
                         messages,
@@ -497,12 +503,15 @@ class OpenAICompatibleProvider(AIProvider):
                         stream=False,
                         include_reasoning_effort=False,
                     )
-                    response = await client.post(
-                        f"{self.base_url}/chat/completions",
-                        headers=headers,
-                        json=payload,
+                    response = await asyncio.wait_for(
+                        client.post(
+                            f"{self.base_url}/chat/completions",
+                            headers=headers,
+                            json=payload,
+                        ),
+                        timeout=rem2,
                     )
-            except (httpx.TimeoutException, httpx.TransportError) as exc:
+            except (asyncio.TimeoutError, httpx.TimeoutException, httpx.TransportError) as exc:
                 last_error = exc
                 continue
 
@@ -523,10 +532,11 @@ class OpenAICompatibleProvider(AIProvider):
         """Stream live 'answer' text tokens via SSE, then yield the complete TeachingResponse."""
         messages, headers, models_to_try, client, max_tokens = self._prepare_request_parts(req)
         last_error: Optional[Exception] = None
-        deadline = time.monotonic() + max(float(self.timeout), 14.0)
+        deadline = time.monotonic() + max(float(self.timeout), 10.0)
 
         for model_name in models_to_try:
-            if time.monotonic() >= deadline and last_error is not None:
+            remaining = deadline - time.monotonic()
+            if remaining < 1.5 and last_error is not None:
                 break
             for include_reasoning in (True, False):
                 if not include_reasoning and (self.base_url, model_name) not in _UNSUPPORTED_REASONING_MODELS:
@@ -543,42 +553,43 @@ class OpenAICompatibleProvider(AIProvider):
                 retry_without_reasoning = False
                 should_try_next_model = False
                 try:
-                    async with client.stream(
-                        "POST",
-                        f"{self.base_url}/chat/completions",
-                        headers=headers,
-                        json=payload,
-                    ) as response:
-                        if response.status_code == 400 and "reasoning_effort" in payload:
-                            _UNSUPPORTED_REASONING_MODELS.add((self.base_url, model_name))
-                            retry_without_reasoning = True
-                        elif response.status_code in {404, 429, 502, 503}:
-                            last_error = self._record_retryable_status(model_name, response)
-                            should_try_next_model = True
-                        else:
-                            response.raise_for_status()
-                            async for line in response.aiter_lines():
-                                if not line or not line.startswith("data:"):
-                                    continue
-                                data_part = line[5:].strip()
-                                if data_part == "[DONE]":
-                                    break
-                                try:
-                                    chunk_json = json.loads(data_part)
-                                except json.JSONDecodeError:
-                                    continue
-                                delta = (
-                                    (chunk_json.get("choices") or [{}])[0]
-                                    .get("delta", {})
-                                    .get("content")
-                                )
-                                if not delta:
-                                    continue
-                                accumulated.append(delta)
-                                live = _extract_live_answer_prefix("".join(accumulated))
-                                if live and len(live) > emitted_len:
-                                    yield {"type": "delta", "text": live[emitted_len:]}
-                                    emitted_len = len(live)
+                    async with asyncio.timeout(max(deadline - time.monotonic(), 1.5)):
+                        async with client.stream(
+                            "POST",
+                            f"{self.base_url}/chat/completions",
+                            headers=headers,
+                            json=payload,
+                        ) as response:
+                            if response.status_code == 400 and "reasoning_effort" in payload:
+                                _UNSUPPORTED_REASONING_MODELS.add((self.base_url, model_name))
+                                retry_without_reasoning = True
+                            elif response.status_code in {404, 429, 502, 503}:
+                                last_error = self._record_retryable_status(model_name, response)
+                                should_try_next_model = True
+                            else:
+                                response.raise_for_status()
+                                async for line in response.aiter_lines():
+                                    if not line or not line.startswith("data:"):
+                                        continue
+                                    data_part = line[5:].strip()
+                                    if data_part == "[DONE]":
+                                        break
+                                    try:
+                                        chunk_json = json.loads(data_part)
+                                    except json.JSONDecodeError:
+                                        continue
+                                    delta = (
+                                        (chunk_json.get("choices") or [{}])[0]
+                                        .get("delta", {})
+                                        .get("content")
+                                    )
+                                    if not delta:
+                                        continue
+                                    accumulated.append(delta)
+                                    live = _extract_live_answer_prefix("".join(accumulated))
+                                    if live and len(live) > emitted_len:
+                                        yield {"type": "delta", "text": live[emitted_len:]}
+                                        emitted_len = len(live)
 
                     if retry_without_reasoning:
                         continue
@@ -593,7 +604,7 @@ class OpenAICompatibleProvider(AIProvider):
                         "response": _parse_llm_json(full_raw, req, provider_mode="external_llm"),
                     }
                     return
-                except (httpx.TimeoutException, httpx.TransportError) as exc:
+                except (TimeoutError, asyncio.TimeoutError, httpx.TimeoutException, httpx.TransportError) as exc:
                     last_error = exc
                     if accumulated:
                         raise
@@ -608,6 +619,248 @@ class OpenAICompatibleProvider(AIProvider):
         raise RuntimeError("No AI models succeeded.")
 
 
+class GeminiNativeChatProvider(AIProvider):
+    """Calls native Gemini REST (:generateContent / :streamGenerateContent?alt=sse) for lowest latency."""
+
+    def __init__(
+        self,
+        api_key: str,
+        base_url: str,
+        model: str,
+        timeout: float = 12.0,
+        fallback_models: Optional[List[str]] = None,
+    ) -> None:
+        self.api_key = api_key
+        self.base_url = base_url.rstrip("/").removesuffix("/openai")
+        self.model = model
+        self.timeout = timeout
+        self.fallback_models = fallback_models or []
+
+    def _prepare_parts(
+        self, req: TeachingRequest
+    ) -> tuple[str, List[Dict[str, Any]], Dict[str, str], List[str], httpx.AsyncClient, int]:
+        system_prompt = _build_system_prompt(req)
+        contents: List[Dict[str, Any]] = []
+        for item in req.history[-6:]:
+            role = "model" if item.get("sender") == "assistant" else "user"
+            content = item.get("content", "").strip()[:450]
+            if not content:
+                continue
+            if contents and contents[-1]["role"] == role:
+                contents[-1]["parts"][0]["text"] += f"\n{content}"
+            else:
+                contents.append({"role": role, "parts": [{"text": content}]})
+        if contents and contents[-1]["role"] == "user":
+            contents[-1]["parts"][0]["text"] += f"\n{req.message}"
+        else:
+            contents.append({"role": "user", "parts": [{"text": req.message}]})
+
+        headers = {
+            "x-goog-api-key": self.api_key,
+            "Content-Type": "application/json",
+        }
+        now = time.monotonic()
+        raw_models = [self.model] + [m for m in self.fallback_models if m != self.model]
+        models_to_try = [
+            m for m in raw_models if _UNAVAILABLE_MODEL_UNTIL.get((self.base_url, m), 0.0) <= now
+        ] or raw_models
+        client = _get_async_client(self.timeout)
+        max_tokens = _max_tokens_for_action(req.action, addis=False)
+        return system_prompt, contents, headers, models_to_try, client, max_tokens
+
+    def _thinking_candidates(self, model_name: str) -> List[Optional[str]]:
+        cached = _GEMINI_THINKING_MODES.get((self.base_url, model_name))
+        if cached is not None or (self.base_url, model_name) in _GEMINI_THINKING_MODES:
+            return [cached]
+        if model_name.startswith("gemini-2.5"):
+            return ["budget_0", "low", None]
+        if model_name.startswith("gemini-3"):
+            return ["minimal", "low", None]
+        return [None]
+
+    @staticmethod
+    def _build_gemini_payload(
+        system_prompt: str,
+        contents: List[Dict[str, Any]],
+        max_tokens: int,
+        thinking_mode: Optional[str],
+        use_json_mime: bool = True,
+    ) -> Dict[str, Any]:
+        gen_config: Dict[str, Any] = {
+            "temperature": 0.4,
+            "maxOutputTokens": max_tokens,
+        }
+        if use_json_mime:
+            gen_config["responseMimeType"] = "application/json"
+        if thinking_mode == "minimal":
+            gen_config["thinkingConfig"] = {"thinkingLevel": "MINIMAL", "includeThoughts": False}
+        elif thinking_mode == "low":
+            gen_config["thinkingConfig"] = {"thinkingLevel": "LOW", "includeThoughts": False}
+        elif thinking_mode == "budget_0":
+            gen_config["thinkingConfig"] = {"thinkingBudget": 0}
+        return {
+            "systemInstruction": {"parts": [{"text": system_prompt}]},
+            "contents": contents,
+            "generationConfig": gen_config,
+        }
+
+    @staticmethod
+    def _extract_non_thought_text(data: Dict[str, Any]) -> str:
+        candidates = data.get("candidates") or []
+        if not candidates:
+            return ""
+        parts = (candidates[0].get("content") or {}).get("parts") or []
+        return "".join(
+            p.get("text", "")
+            for p in parts
+            if isinstance(p, dict) and not p.get("thought") and p.get("text")
+        )
+
+    def _record_retryable_status(self, model_name: str, response: httpx.Response) -> httpx.HTTPStatusError:
+        if response.status_code == 404:
+            _UNAVAILABLE_MODEL_UNTIL[(self.base_url, model_name)] = (
+                time.monotonic() + _MODEL_COOLDOWN_SECONDS
+            )
+        return httpx.HTTPStatusError(
+            f"Model {model_name} returned {response.status_code}",
+            request=response.request,
+            response=response,
+        )
+
+    async def generate(self, req: TeachingRequest) -> TeachingResponse:
+        system_prompt, contents, headers, models_to_try, client, max_tokens = self._prepare_parts(req)
+        last_error: Optional[Exception] = None
+        deadline = time.monotonic() + max(float(self.timeout), 10.0)
+
+        for model_name in models_to_try:
+            remaining = deadline - time.monotonic()
+            if remaining < 1.5 and last_error is not None:
+                break
+            url = f"{self.base_url}/models/{model_name}:generateContent"
+            should_try_next_model = False
+
+            for thinking_mode in self._thinking_candidates(model_name):
+                payload = self._build_gemini_payload(
+                    system_prompt, contents, max_tokens, thinking_mode, use_json_mime=True
+                )
+                try:
+                    response = await asyncio.wait_for(
+                        client.post(url, headers=headers, json=payload),
+                        timeout=max(deadline - time.monotonic(), 1.5),
+                    )
+                    if response.status_code == 400 and thinking_mode is None:
+                        # Retry once without responseMimeType if unsupported
+                        payload = self._build_gemini_payload(
+                            system_prompt, contents, max_tokens, None, use_json_mime=False
+                        )
+                        response = await asyncio.wait_for(
+                            client.post(url, headers=headers, json=payload),
+                            timeout=max(deadline - time.monotonic(), 1.5),
+                        )
+                except (TimeoutError, asyncio.TimeoutError, httpx.TimeoutException, httpx.TransportError) as exc:
+                    last_error = exc
+                    should_try_next_model = True
+                    break
+
+                if response.status_code == 400 and thinking_mode is not None:
+                    continue
+                if response.status_code in {404, 429, 502, 503}:
+                    last_error = self._record_retryable_status(model_name, response)
+                    should_try_next_model = True
+                    break
+
+                response.raise_for_status()
+                _GEMINI_THINKING_MODES[(self.base_url, model_name)] = thinking_mode
+                raw_text = self._extract_non_thought_text(response.json()).strip()
+                if not raw_text:
+                    raise RuntimeError("Gemini returned empty response content.")
+                return _parse_llm_json(raw_text, req, provider_mode="external_llm")
+
+            if should_try_next_model:
+                continue
+
+        if last_error is not None:
+            raise last_error
+        raise RuntimeError("No Gemini models succeeded.")
+
+    async def generate_stream(self, req: TeachingRequest) -> AsyncIterator[Dict[str, Any]]:
+        """Stream live 'answer' tokens via native Gemini :streamGenerateContent?alt=sse."""
+        system_prompt, contents, headers, models_to_try, client, max_tokens = self._prepare_parts(req)
+        last_error: Optional[Exception] = None
+        deadline = time.monotonic() + max(float(self.timeout), 10.0)
+
+        for model_name in models_to_try:
+            remaining = deadline - time.monotonic()
+            if remaining < 1.5 and last_error is not None:
+                break
+            url = f"{self.base_url}/models/{model_name}:streamGenerateContent?alt=sse"
+            should_try_next_model = False
+
+            for thinking_mode in self._thinking_candidates(model_name):
+                payload = self._build_gemini_payload(
+                    system_prompt, contents, max_tokens, thinking_mode, use_json_mime=True
+                )
+                accumulated: List[str] = []
+                emitted_len = 0
+                retry_thinking = False
+                try:
+                    async with asyncio.timeout(max(deadline - time.monotonic(), 1.5)):
+                        async with client.stream("POST", url, headers=headers, json=payload) as response:
+                            if response.status_code == 400 and thinking_mode is not None:
+                                retry_thinking = True
+                            elif response.status_code in {404, 429, 502, 503}:
+                                last_error = self._record_retryable_status(model_name, response)
+                                should_try_next_model = True
+                            else:
+                                response.raise_for_status()
+                                _GEMINI_THINKING_MODES[(self.base_url, model_name)] = thinking_mode
+                                async for line in response.aiter_lines():
+                                    if not line or not line.startswith("data:"):
+                                        continue
+                                    data_part = line[5:].strip()
+                                    if not data_part or data_part == "[DONE]":
+                                        continue
+                                    try:
+                                        chunk_json = json.loads(data_part)
+                                    except json.JSONDecodeError:
+                                        continue
+                                    delta = self._extract_non_thought_text(chunk_json)
+                                    if not delta:
+                                        continue
+                                    accumulated.append(delta)
+                                    live = _extract_live_answer_prefix("".join(accumulated))
+                                    if live and len(live) > emitted_len:
+                                        yield {"type": "delta", "text": live[emitted_len:]}
+                                        emitted_len = len(live)
+
+                    if retry_thinking:
+                        continue
+                    if should_try_next_model:
+                        break
+
+                    full_raw = "".join(accumulated).strip()
+                    if not full_raw:
+                        raise RuntimeError("Empty streamed response from Gemini.")
+                    yield {
+                        "type": "response",
+                        "response": _parse_llm_json(full_raw, req, provider_mode="external_llm"),
+                    }
+                    return
+                except (TimeoutError, asyncio.TimeoutError, httpx.TimeoutException, httpx.TransportError) as exc:
+                    last_error = exc
+                    if accumulated:
+                        raise
+                    should_try_next_model = True
+                    break
+
+            if should_try_next_model:
+                continue
+
+        if last_error is not None:
+            raise last_error
+        raise RuntimeError("No Gemini models succeeded.")
+
+
 class AddisAIProvider(AIProvider):
     """Calls Addis AI (api.addisassistant.com) for Ethiopian local-language explanations."""
 
@@ -620,9 +873,9 @@ class AddisAIProvider(AIProvider):
         history_payload = [
             {
                 "role": "assistant" if item.get("sender") == "assistant" else "user",
-                "content": item.get("content", "").strip(),
+                "content": item.get("content", "").strip()[:450],
             }
-            for item in req.history[-8:]
+            for item in req.history[-6:]
             if item.get("content", "").strip()
         ]
         payload: Dict[str, Any] = {
@@ -994,6 +1247,13 @@ class AITeachingEngine:
         if llm["provider"] == "gemini":
             fallback_models = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
             primary_model = llm["model"] if llm["model"] not in retired else fallback_models[0]
+            return GeminiNativeChatProvider(
+                api_key=llm["api_key"],
+                base_url=llm["base_url"],
+                model=primary_model,
+                timeout=min(max(settings.llm_timeout_seconds, 10.0), 12.0),
+                fallback_models=fallback_models,
+            )
         elif llm["provider"] == "openrouter":
             fallback_models = ["google/gemini-3.8-flash", "google/gemini-3.5-flash-lite", "google/gemini-3.5-flash"]
             primary_model = llm["model"] if llm["model"] not in retired else fallback_models[0]
@@ -1004,7 +1264,7 @@ class AITeachingEngine:
             api_key=llm["api_key"],
             base_url=llm["base_url"],
             model=primary_model,
-            timeout=min(max(settings.llm_timeout_seconds, 10.0), 14.0),
+            timeout=min(max(settings.llm_timeout_seconds, 10.0), 12.0),
             fallback_models=fallback_models,
         )
 
@@ -1054,11 +1314,17 @@ class AITeachingEngine:
         active_provider: AIProvider = primary
         if isinstance(primary, AddisAIProvider):
             try:
-                yield {"type": "response", "response": await primary.generate(req)}
+                yield {
+                    "type": "response",
+                    "response": await asyncio.wait_for(
+                        primary.generate(req),
+                        timeout=min(max(float(primary.timeout), 6.0), 9.0),
+                    ),
+                }
                 return
             except Exception as exc:
                 secondary = self._resolve_primary("en")
-                if isinstance(secondary, OpenAICompatibleProvider):
+                if isinstance(secondary, (GeminiNativeChatProvider, OpenAICompatibleProvider)):
                     active_provider = secondary
                 else:
                     fallback_resp = await self.fallback.generate(req)
@@ -1066,7 +1332,7 @@ class AITeachingEngine:
                     yield {"type": "response", "response": fallback_resp}
                     return
 
-        if isinstance(active_provider, OpenAICompatibleProvider):
+        if isinstance(active_provider, (GeminiNativeChatProvider, OpenAICompatibleProvider)):
             try:
                 async for item in active_provider.generate_stream(req):
                     yield item

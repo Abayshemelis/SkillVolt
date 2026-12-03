@@ -2951,3 +2951,103 @@ def test_addis_tts_timeout_fails_over_without_multi_voice_loop(monkeypatch):
         assert len(attempts) == 1
     finally:
         speech_service._ADDIS_TTS_COOLDOWN_UNTIL = 0.0
+
+
+def test_native_gemini_chat_provider_streaming_and_thinking_cache(client: TestClient, monkeypatch):
+    import httpx
+    from app.core.config import Settings
+    from app.services import ai_engine
+
+    headers_a, _u = _create_google_session_headers("native_gem@gmail.com")
+    ai_engine._UNAVAILABLE_MODEL_UNTIL.clear()
+    ai_engine._GEMINI_THINKING_MODES.clear()
+
+    gemini_settings = Settings(
+        llm_provider="gemini",
+        gemini_api_key="AIza-native-chat-secret",
+        gemini_model="gemini-3.8-flash",
+        llm_timeout_seconds=12.0,
+    )
+    monkeypatch.setattr(ai_engine, "get_settings", lambda: gemini_settings)
+    assert isinstance(teaching_engine._resolve_primary("en"), ai_engine.GeminiNativeChatProvider)
+
+    captured_calls = []
+
+    class _StreamResp:
+        def __init__(self, status_code, lines=None, req=None):
+            self.status_code = status_code
+            self._lines = lines or []
+            self.request = req
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise httpx.HTTPStatusError(
+                    f"HTTP {self.status_code}",
+                    request=self.request,
+                    response=httpx.Response(self.status_code, request=self.request),
+                )
+
+        async def aiter_lines(self):
+            for line in self._lines:
+                yield line
+
+    class _Ctx:
+        def __init__(self, resp):
+            self._resp = resp
+
+        async def __aenter__(self):
+            return self._resp
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+    def fake_native_stream(self_client, method, url, **kwargs):
+        hdrs = kwargs.get("headers") or {}
+        payload = kwargs.get("json") or {}
+        gen_cfg = payload.get("generationConfig") or {}
+        t_lvl = (gen_cfg.get("thinkingConfig") or {}).get("thinkingLevel")
+        captured_calls.append({"url": url, "headers": hdrs, "thinkingLevel": t_lvl})
+        assert hdrs.get("x-goog-api-key") == "AIza-native-chat-secret"
+        assert "?key=" not in url
+        assert ":streamGenerateContent?alt=sse" in url
+        req = httpx.Request(method, url)
+        if t_lvl == "MINIMAL":
+            return _Ctx(_StreamResp(400, req=req))
+        sse_lines = [
+            'data: {"candidates":[{"content":{"parts":[{"thought":true,"text":"hidden"},{"text":"{\\"answer\\": \\"TLS keeps "}]}}]}',
+            'data: {"candidates":[{"content":{"parts":[{"text":"traffic private.\\", \\"examples\\": [\\"HTTPS\\"], \\"steps\\": [\\"Handshake\\"], \\"analogy\\": \\"Sealed envelope.\\", \\"suggested_follow_up\\": [\\"What is a certificate?\\"]}"}]}}]}',
+        ]
+        return _Ctx(_StreamResp(200, lines=sse_lines, req=req))
+
+    monkeypatch.setattr(httpx.AsyncClient, "stream", fake_native_stream)
+
+    try:
+        r1 = client.post(
+            "/api/v1/assistant/chat/stream",
+            headers=headers_a,
+            json={"message": "What is TLS?", "explanation_language": "en"},
+        )
+        assert r1.status_code == 200
+        ev1 = [
+            json.loads(line[5:].strip())
+            for line in r1.text.splitlines()
+            if line.startswith("data:") and line[5:].strip()
+        ]
+        deltas = "".join(e["text"] for e in ev1 if e.get("type") == "delta")
+        assert deltas == "TLS keeps traffic private."
+        done = [e for e in ev1 if e.get("type") == "done"]
+        assert len(done) == 1
+        assert done[0]["response"]["answer"] == "TLS keeps traffic private."
+        assert [c["thinkingLevel"] for c in captured_calls] == ["MINIMAL", "LOW"]
+
+        # Second call reuses cached LOW thinkingLevel directly with zero 400 retry
+        r2 = client.post(
+            "/api/v1/assistant/chat/stream",
+            headers=headers_a,
+            json={"message": "What is SSL?", "explanation_language": "en"},
+        )
+        assert r2.status_code == 200
+        assert [c["thinkingLevel"] for c in captured_calls] == ["MINIMAL", "LOW", "LOW"]
+    finally:
+        ai_engine._UNAVAILABLE_MODEL_UNTIL.clear()
+        ai_engine._GEMINI_THINKING_MODES.clear()

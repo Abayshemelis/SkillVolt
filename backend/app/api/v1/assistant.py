@@ -39,6 +39,8 @@ def _persist_turn(
     user_text: str,
     input_type: str,
     ai_dict: dict,
+    *,
+    commit: bool = True,
 ) -> tuple[Optional[str], Optional[str]]:
     """Persist conversation turn strictly for a conversation owned by the authenticated user."""
     if user is None:
@@ -86,7 +88,10 @@ def _persist_turn(
     )
     db.add(user_msg)
     db.add(ai_msg)
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return conv.id, ai_msg.id
 
 
@@ -124,7 +129,13 @@ def _finalize_chat_response(
 ) -> dict:
     data = result.to_dict()
     conv_id, msg_id = _persist_turn(
-        db, current_user, payload.conversation_id, payload.message, "text", data
+        db,
+        current_user,
+        payload.conversation_id,
+        payload.message,
+        "text",
+        data,
+        commit=False,
     )
     record_event(
         db,
@@ -139,6 +150,7 @@ def _finalize_chat_response(
             "learning_level": payload.learning_level,
             "technical_term_mode": payload.technical_term_mode,
         },
+        commit=True,
     )
     data["conversation_id"] = conv_id
     data["message_id"] = msg_id
