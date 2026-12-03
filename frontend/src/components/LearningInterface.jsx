@@ -107,6 +107,7 @@ export default function LearningInterface({
     speechError,
     setSpeechError,
     speakingId,
+    audioLoadingId,
     startListening,
     stopListening,
     speak,
@@ -285,6 +286,9 @@ export default function LearningInterface({
     }
     setLoading(true);
 
+    const streamMsgId = `streaming-${Date.now()}`;
+    let hasStreamed = false;
+
     try {
       let res;
       if (selectedImage) {
@@ -299,15 +303,42 @@ export default function LearningInterface({
         res = await api.analyzeImage(formData);
         clearImage();
       } else {
-        res = await api.chat({
-          message: cleanText,
-          explanation_language: language,
-          learning_level: learningLevel,
-          technical_term_mode: techTermMode,
-          action,
-          conversation_id: conversationId,
-          history: nextHistory,
-        });
+        res = await api.chatStream(
+          {
+            message: cleanText,
+            explanation_language: language,
+            learning_level: learningLevel,
+            technical_term_mode: techTermMode,
+            action,
+            conversation_id: conversationId,
+            history: nextHistory,
+          },
+          {
+            onDelta: (chunkText) => {
+              hasStreamed = true;
+              setMessages((prev) => {
+                const existingIdx = prev.findIndex((m) => m.id === streamMsgId);
+                if (existingIdx === -1) {
+                  return [
+                    ...prev,
+                    {
+                      id: streamMsgId,
+                      sender: "assistant",
+                      content: chunkText,
+                      isStreaming: true,
+                    },
+                  ];
+                }
+                const updated = [...prev];
+                updated[existingIdx] = {
+                  ...updated[existingIdx],
+                  content: (updated[existingIdx].content || "") + chunkText,
+                };
+                return updated;
+              });
+            },
+          }
+        );
       }
 
       if (res.conversation_id) {
@@ -331,8 +362,16 @@ export default function LearningInterface({
         suggestedFollowUp: res.suggested_follow_up || [],
         providerError: res.provider_error,
       };
-      setMessages((prev) => [...prev, aiMessage]);
+      setMessages((prev) => {
+        if (hasStreamed) {
+          return prev.map((m) => (m.id === streamMsgId ? aiMessage : m));
+        }
+        return [...prev, aiMessage];
+      });
     } catch (err) {
+      if (hasStreamed) {
+        setMessages((prev) => prev.filter((m) => m.id !== streamMsgId));
+      }
       setErrorMsg(err.message || "Failed to reach SkillVolt AI service.");
     } finally {
       setLoading(false);
@@ -1054,6 +1093,12 @@ export default function LearningInterface({
 
                   <p className="text-sm sm:text-base text-slate-800 leading-relaxed whitespace-pre-wrap">
                     {msg.content}
+                    {msg.isStreaming && (
+                      <span
+                        aria-hidden="true"
+                        className="inline-block w-1.5 h-4 ml-1 align-middle bg-indigo-600 animate-pulse rounded-xs"
+                      />
+                    )}
                   </p>
 
                   {msg.analogy && (
@@ -1106,6 +1151,7 @@ export default function LearningInterface({
                   )}
 
                   {/* Action Controls: Audio Playback, Simplify, More Detail, Feedback */}
+                  {!msg.isStreaming && (
                   <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
@@ -1121,10 +1167,17 @@ export default function LearningInterface({
                         className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
                       >
                         {speakingId === msg.id ? (
-                          <>
-                            <VolumeX className="w-3.5 h-3.5 text-rose-600" />
-                            {t.stopAudio}
-                          </>
+                          audioLoadingId === msg.id ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-600" />
+                              <span>{isAm ? "ድምጽ በመጫን ላይ..." : "Loading voice..."}</span>
+                            </>
+                          ) : (
+                            <>
+                              <VolumeX className="w-3.5 h-3.5 text-rose-600" />
+                              {t.stopAudio}
+                            </>
+                          )
                         ) : (
                           <>
                             <Volume2 className="w-3.5 h-3.5 text-indigo-600" />
@@ -1241,6 +1294,7 @@ export default function LearningInterface({
                       </button>
                     </div>
                   </div>
+                  )}
 
                   {feedbackSent[msg.id] && !feedbackCommentDone[msg.id] && (
                     <form
@@ -1309,7 +1363,7 @@ export default function LearningInterface({
             </div>
           ))}
 
-          {loading && (
+          {loading && !messages.some((m) => m.isStreaming) && (
             <div className="max-w-3xl mx-auto flex justify-start">
               <div className="bg-white border border-slate-200 rounded-2xl px-4 py-3 flex items-center gap-2 text-sm text-slate-600 shadow-xs">
                 <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />

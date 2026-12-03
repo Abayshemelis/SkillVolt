@@ -3,9 +3,11 @@
 import asyncio
 import json
 import re
+import time
+import weakref
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, AsyncIterator, Dict, List, Optional
 
 import httpx
 
@@ -30,6 +32,36 @@ _TECH_KEYWORDS = {
 _DANGEROUS_PATTERNS = (
     "rm -rf", "format ", "del /f", "drop table", "drop database", "mkfs", "dd if=",
 )
+
+_LOOP_ASYNC_CLIENTS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+_UNAVAILABLE_MODEL_UNTIL: Dict[tuple[str, str], float] = {}
+_MODEL_COOLDOWN_SECONDS = 120.0
+
+
+def _get_async_client(timeout: float = 25.0) -> httpx.AsyncClient:
+    """Return a loop- and timeout-scoped keep-alive AsyncClient so connections stay warm without loop conflicts."""
+    loop = asyncio.get_running_loop()
+    timeout_key = round(float(timeout), 2)
+    bucket = _LOOP_ASYNC_CLIENTS.get(loop)
+    if bucket is None:
+        bucket = {}
+        _LOOP_ASYNC_CLIENTS[loop] = bucket
+    client = bucket.get(timeout_key)
+    if client is None or client.is_closed:
+        client = httpx.AsyncClient(
+            limits=httpx.Limits(max_keepalive_connections=20, max_connections=40),
+            timeout=timeout_key,
+        )
+        bucket[timeout_key] = client
+    return client
+
+
+def _max_tokens_for_action(action: str, addis: bool = False) -> int:
+    if action == "simplify":
+        return 750 if addis else 650
+    if action == "elaborate":
+        return 1500 if addis else 1350
+    return 1100 if addis else 900
 
 
 @dataclass
@@ -115,10 +147,10 @@ def _build_system_prompt(req: TeachingRequest) -> str:
     }.get(req.learning_level, "Use simple beginner-friendly language.")
 
     action_rule = {
-        "simplify": "The learner asked for a SIMPLER explanation of the previous topic. Make it shorter, gentler, and use an everyday analogy.",
+        "simplify": "The learner asked for a SIMPLER explanation of the previous topic. Make it short, gentle, and use an everyday analogy.",
         "elaborate": "The learner asked for MORE DETAIL on the previous topic. Expand with deeper mechanics and practical steps.",
-        "explain": "Answer the learner's technology question clearly and encouragingly.",
-    }.get(req.action, "Answer the learner's question clearly.")
+        "explain": "Answer concisely (2-3 short spoken-friendly paragraphs, ~70-130 words) before adding 1 analogy and 1-2 brief examples/steps.",
+    }.get(req.action, "Answer the learner's question clearly and concisely.")
 
     return (
         "You are SkillVolt, a multilingual AI technology educator built to make technology understandable for everyone.\n"
@@ -212,6 +244,41 @@ def _recover_partial_ai_json(text: str) -> Optional[Dict[str, Any]]:
     if isinstance(recovered.get("answer"), str) and recovered["answer"].strip():
         return recovered
     return None
+
+
+def _extract_live_answer_prefix(raw_text: str) -> Optional[str]:
+    """Extract readable 'answer' text incrementally while JSON tokens are still streaming."""
+    match = re.search(r'"answer"\s*:\s*"', raw_text)
+    if not match:
+        return None
+    out: List[str] = []
+    idx = match.end()
+    n = len(raw_text)
+    while idx < n:
+        ch = raw_text[idx]
+        if ch == "\\":
+            if idx + 1 >= n:
+                break
+            nxt = raw_text[idx + 1]
+            if nxt == "n":
+                out.append("\n")
+            elif nxt == "t":
+                out.append(" ")
+            elif nxt in {'"', "\\", "/"}:
+                out.append(nxt)
+            elif nxt == "u" and idx + 5 < n:
+                try:
+                    out.append(chr(int(raw_text[idx + 2 : idx + 6], 16)))
+                    idx += 4
+                except ValueError:
+                    out.append("\\u")
+            idx += 2
+            continue
+        if ch == '"':
+            break
+        out.append(ch)
+        idx += 1
+    return "".join(out)
 
 
 def extract_structured_ai_json(raw_text: str, _depth: int = 0) -> Optional[Dict[str, Any]]:
@@ -353,41 +420,144 @@ class OpenAICompatibleProvider(AIProvider):
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
-        models_to_try = [self.model] + [m for m in self.fallback_models if m != self.model]
+        now = time.monotonic()
+        raw_models = [self.model] + [m for m in self.fallback_models if m != self.model]
+        models_to_try = [
+            m for m in raw_models if _UNAVAILABLE_MODEL_UNTIL.get((self.base_url, m), 0.0) <= now
+        ] or raw_models
         last_error: Optional[Exception] = None
+        client = _get_async_client(self.timeout)
+        max_tokens = _max_tokens_for_action(req.action, addis=False)
 
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            for model_name in models_to_try:
-                payload = {
-                    "model": model_name,
-                    "messages": messages,
-                    "temperature": 0.4,
-                    "max_tokens": 1400,
+        for model_name in models_to_try:
+            payload = {
+                "model": model_name,
+                "messages": messages,
+                "temperature": 0.4,
+                "max_tokens": max_tokens,
+            }
+            if "generativelanguage.googleapis.com" in self.base_url and model_name.startswith("gemini-3."):
+                payload["reasoning_effort"] = "low"
+            try:
+                response = await client.post(
+                    f"{self.base_url}/chat/completions",
+                    headers=headers,
+                    json=payload,
+                )
+            except httpx.TimeoutException as exc:
+                last_error = exc
+                continue
+
+            if response.status_code in {404, 429, 502, 503}:
+                if response.status_code == 404:
+                    _UNAVAILABLE_MODEL_UNTIL[(self.base_url, model_name)] = time.monotonic() + _MODEL_COOLDOWN_SECONDS
+                last_error = httpx.HTTPStatusError(
+                    f"Model {model_name} returned {response.status_code}",
+                    request=response.request,
+                    response=response,
+                )
+                continue
+
+            response.raise_for_status()
+            data = response.json()
+            raw_content = data["choices"][0]["message"]["content"]
+            return _parse_llm_json(raw_content, req, provider_mode="external_llm")
+
+        if last_error is not None:
+            raise last_error
+        raise RuntimeError("No AI models succeeded.")
+
+    async def generate_stream(self, req: TeachingRequest) -> AsyncIterator[Dict[str, Any]]:
+        """Stream live 'answer' text tokens via SSE, then yield the complete TeachingResponse."""
+        messages: List[Dict[str, str]] = [{"role": "system", "content": _build_system_prompt(req)}]
+        for item in req.history[-8:]:
+            role = "assistant" if item.get("sender") == "assistant" else "user"
+            content = item.get("content", "").strip()
+            if content:
+                messages.append({"role": role, "content": content})
+        messages.append({"role": "user", "content": req.message})
+
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+        now = time.monotonic()
+        raw_models = [self.model] + [m for m in self.fallback_models if m != self.model]
+        models_to_try = [
+            m for m in raw_models if _UNAVAILABLE_MODEL_UNTIL.get((self.base_url, m), 0.0) <= now
+        ] or raw_models
+        last_error: Optional[Exception] = None
+        client = _get_async_client(self.timeout)
+        max_tokens = _max_tokens_for_action(req.action, addis=False)
+
+        for model_name in models_to_try:
+            payload: Dict[str, Any] = {
+                "model": model_name,
+                "messages": messages,
+                "temperature": 0.4,
+                "max_tokens": max_tokens,
+                "stream": True,
+            }
+            if "generativelanguage.googleapis.com" in self.base_url and model_name.startswith("gemini-3."):
+                payload["reasoning_effort"] = "low"
+
+            accumulated: List[str] = []
+            emitted_len = 0
+            try:
+                async with client.stream(
+                    "POST",
+                    f"{self.base_url}/chat/completions",
+                    headers=headers,
+                    json=payload,
+                ) as response:
+                    if response.status_code in {404, 429, 502, 503}:
+                        if response.status_code == 404:
+                            _UNAVAILABLE_MODEL_UNTIL[(self.base_url, model_name)] = (
+                                time.monotonic() + _MODEL_COOLDOWN_SECONDS
+                            )
+                        last_error = httpx.HTTPStatusError(
+                            f"Model {model_name} returned {response.status_code}",
+                            request=response.request,
+                            response=response,
+                        )
+                        continue
+                    response.raise_for_status()
+                    async for line in response.aiter_lines():
+                        if not line or not line.startswith("data:"):
+                            continue
+                        data_part = line[5:].strip()
+                        if data_part == "[DONE]":
+                            break
+                        try:
+                            chunk_json = json.loads(data_part)
+                        except json.JSONDecodeError:
+                            continue
+                        delta = (
+                            (chunk_json.get("choices") or [{}])[0]
+                            .get("delta", {})
+                            .get("content")
+                        )
+                        if not delta:
+                            continue
+                        accumulated.append(delta)
+                        live = _extract_live_answer_prefix("".join(accumulated))
+                        if live and len(live) > emitted_len:
+                            yield {"type": "delta", "text": live[emitted_len:]}
+                            emitted_len = len(live)
+
+                full_raw = "".join(accumulated).strip()
+                if not full_raw:
+                    raise RuntimeError("Empty streamed response from LLM.")
+                yield {
+                    "type": "response",
+                    "response": _parse_llm_json(full_raw, req, provider_mode="external_llm"),
                 }
-                if "generativelanguage.googleapis.com" in self.base_url and model_name.startswith("gemini-3."):
-                    payload["reasoning_effort"] = "low"
-                try:
-                    response = await client.post(
-                        f"{self.base_url}/chat/completions",
-                        headers=headers,
-                        json=payload,
-                    )
-                except httpx.TimeoutException as exc:
-                    last_error = exc
-                    continue
-
-                if response.status_code in {404, 429, 502, 503}:
-                    last_error = httpx.HTTPStatusError(
-                        f"Model {model_name} returned {response.status_code}",
-                        request=response.request,
-                        response=response,
-                    )
-                    continue
-
-                response.raise_for_status()
-                data = response.json()
-                raw_content = data["choices"][0]["message"]["content"]
-                return _parse_llm_json(raw_content, req, provider_mode="external_llm")
+                return
+            except httpx.TimeoutException as exc:
+                last_error = exc
+                if accumulated:
+                    break
+                continue
 
         if last_error is not None:
             raise last_error
@@ -417,7 +587,7 @@ class AddisAIProvider(AIProvider):
             "system": _build_system_prompt(req),
             "generation_config": {
                 "temperature": 0.4,
-                "maxOutputTokens": 1800,
+                "maxOutputTokens": _max_tokens_for_action(req.action, addis=True),
             },
         }
         if history_payload:
@@ -427,29 +597,29 @@ class AddisAIProvider(AIProvider):
             "x-api-key": self.api_key,
             "Content-Type": "application/json",
         }
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            response = await client.post(
-                f"{self.base_url}/chat_generate",
-                headers=headers,
-                json=payload,
-            )
-            response.raise_for_status()
-            data = response.json()
-            nested = data.get("data") if isinstance(data.get("data"), dict) else {}
-            raw_text = (
-                data.get("response_text")
-                or nested.get("response_text")
-                or data.get("response")
-                or nested.get("response")
-                or data.get("text")
-                or nested.get("text")
-                or (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
-                or ""
-            )
-            if not raw_text:
-                keys = list(data.keys()) if isinstance(data, dict) else type(data).__name__
-                raise ValueError(f"Addis AI returned an empty response (keys: {keys}).")
-            return _parse_llm_json(raw_text, req, provider_mode="addis_ai")
+        client = _get_async_client(self.timeout)
+        response = await client.post(
+            f"{self.base_url}/chat_generate",
+            headers=headers,
+            json=payload,
+        )
+        response.raise_for_status()
+        data = response.json()
+        nested = data.get("data") if isinstance(data.get("data"), dict) else {}
+        raw_text = (
+            data.get("response_text")
+            or nested.get("response_text")
+            or data.get("response")
+            or nested.get("response")
+            or data.get("text")
+            or nested.get("text")
+            or (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
+            or ""
+        )
+        if not raw_text:
+            keys = list(data.keys()) if isinstance(data, dict) else type(data).__name__
+            raise ValueError(f"Addis AI returned an empty response (keys: {keys}).")
+        return _parse_llm_json(raw_text, req, provider_mode="addis_ai")
 
 
 class LocalEducationalProvider(AIProvider):
@@ -829,6 +999,32 @@ class AITeachingEngine:
                     pass
             fallback_resp.provider_error = f"AI provider connection failed ({detail}). Showing offline educational response."
             return fallback_resp
+
+    async def teach_stream(self, req: TeachingRequest) -> AsyncIterator[Dict[str, Any]]:
+        """Yield progressive delta chunks when supported, always terminating with a TeachingResponse."""
+        primary = self._resolve_primary(req.explanation_language)
+        if primary is None:
+            yield {"type": "response", "response": await self.fallback.generate(req)}
+            return
+
+        if isinstance(primary, OpenAICompatibleProvider):
+            try:
+                async for item in primary.generate_stream(req):
+                    yield item
+                return
+            except Exception as exc:
+                fallback_resp = await self.fallback.generate(req)
+                raw_err = str(exc) if str(exc) else ""
+                if "key=" in raw_err or "Bearer " in raw_err:
+                    raw_err = "upstream provider request error"
+                detail = f"{type(exc).__name__}: {raw_err[:140]}" if raw_err else type(exc).__name__
+                fallback_resp.provider_error = (
+                    f"AI provider connection failed ({detail}). Showing offline educational response."
+                )
+                yield {"type": "response", "response": fallback_resp}
+                return
+
+        yield {"type": "response", "response": await self.teach(req)}
 
 
 teaching_engine = AITeachingEngine()

@@ -3,6 +3,7 @@
 import json
 from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Response, UploadFile, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.api.v1.deps import get_current_user
@@ -84,23 +85,22 @@ def _persist_turn(
     return conv.id, ai_msg.id
 
 
-@router.post("/chat", response_model=AIResponseSchema, dependencies=[Depends(enforce_rate_limit)])
-async def submit_chat_question(
+def _prepare_chat_request(
+    db: Session,
+    current_user: User,
     payload: ChatRequest,
-    x_session_id: Optional[str] = Header(default=None, alias="X-Session-Id"),
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
+) -> TeachingRequest:
     history = [{"sender": m.sender, "content": m.content} for m in payload.history]
-    if not history and payload.conversation_id:
+    if payload.conversation_id:
         conv = db.query(Conversation).filter(Conversation.id == payload.conversation_id).first()
         if conv is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
         if conv.user_id != current_user.id:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied.")
-        history = [{"sender": m.sender, "content": m.content} for m in conv.messages[-8:]]
+        if not history:
+            history = [{"sender": m.sender, "content": m.content} for m in conv.messages[-8:]]
 
-    req = TeachingRequest(
+    return TeachingRequest(
         message=payload.message,
         explanation_language=payload.explanation_language,
         learning_level=payload.learning_level,
@@ -108,7 +108,15 @@ async def submit_chat_question(
         action=payload.action,
         history=history,
     )
-    result = await teaching_engine.teach(req)
+
+
+def _finalize_chat_response(
+    db: Session,
+    current_user: User,
+    payload: ChatRequest,
+    x_session_id: Optional[str],
+    result,
+) -> dict:
     data = result.to_dict()
     conv_id, msg_id = _persist_turn(
         db, current_user, payload.conversation_id, payload.message, "text", data
@@ -129,7 +137,52 @@ async def submit_chat_question(
     )
     data["conversation_id"] = conv_id
     data["message_id"] = msg_id
-    return AIResponseSchema(**data)
+    return AIResponseSchema(**data).model_dump()
+
+
+@router.post("/chat", response_model=AIResponseSchema, dependencies=[Depends(enforce_rate_limit)])
+async def submit_chat_question(
+    payload: ChatRequest,
+    x_session_id: Optional[str] = Header(default=None, alias="X-Session-Id"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    req = _prepare_chat_request(db, current_user, payload)
+    result = await teaching_engine.teach(req)
+    return AIResponseSchema(**_finalize_chat_response(db, current_user, payload, x_session_id, result))
+
+
+@router.post("/chat/stream", dependencies=[Depends(enforce_rate_limit)])
+async def submit_chat_question_stream(
+    payload: ChatRequest,
+    x_session_id: Optional[str] = Header(default=None, alias="X-Session-Id"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Stream AI explanation text live via SSE and persist the finalized turn."""
+    req = _prepare_chat_request(db, current_user, payload)
+
+    async def event_stream():
+        try:
+            async for item in teaching_engine.teach_stream(req):
+                if item.get("type") == "delta":
+                    yield f"data: {json.dumps({'type': 'delta', 'text': item['text']}, ensure_ascii=False)}\n\n"
+                elif item.get("type") == "response":
+                    validated = _finalize_chat_response(
+                        db, current_user, payload, x_session_id, item["response"]
+                    )
+                    yield f"data: {json.dumps({'type': 'done', 'response': validated}, ensure_ascii=False)}\n\n"
+        except Exception as exc:
+            yield f"data: {json.dumps({'type': 'error', 'detail': str(exc) or 'Failed to stream response.'})}\n\n"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.get("/speech-capabilities")

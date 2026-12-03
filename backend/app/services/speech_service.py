@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from collections import OrderedDict
 import importlib.util
 import io
 import logging
@@ -12,7 +13,9 @@ import struct
 import subprocess
 import tempfile
 import threading
+import time
 import uuid
+import weakref
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -606,6 +609,46 @@ _ADDIS_TTS_VOICE_CANDIDATES: Dict[str, List[str]] = {
 }
 _ADDIS_TTS_VOICES = {code: voices[0] for code, voices in _ADDIS_TTS_VOICE_CANDIDATES.items()}
 
+_SPEECH_LOOP_CLIENTS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+_ADDIS_PREFERRED_VOICE_CACHE: Dict[tuple[str, str], str] = {}
+_ADDIS_DISCOVERED_CACHE: Dict[tuple[str, str], tuple[Optional[str], float]] = {}
+_TTS_AUDIO_CACHE: "OrderedDict[tuple[str, str, bool], tuple[bytes, str]]" = OrderedDict()
+_TTS_CACHE_MAX_ITEMS = 96
+_TTS_CACHE_MAX_BYTES = 512 * 1024
+
+
+def _get_speech_async_client(timeout: float = 20.0) -> httpx.AsyncClient:
+    loop = asyncio.get_running_loop()
+    timeout_key = round(float(timeout), 2)
+    bucket = _SPEECH_LOOP_CLIENTS.get(loop)
+    if bucket is None:
+        bucket = {}
+        _SPEECH_LOOP_CLIENTS[loop] = bucket
+    client = bucket.get(timeout_key)
+    if client is None or client.is_closed:
+        client = httpx.AsyncClient(
+            limits=httpx.Limits(max_keepalive_connections=16, max_connections=32),
+            timeout=timeout_key,
+        )
+        bucket[timeout_key] = client
+    return client
+
+
+def _get_cached_tts_audio(key: tuple[str, str, bool]) -> Optional[tuple[bytes, str]]:
+    cached = _TTS_AUDIO_CACHE.get(key)
+    if cached is not None:
+        _TTS_AUDIO_CACHE.move_to_end(key)
+    return cached
+
+
+def _store_cached_tts_audio(key: tuple[str, str, bool], audio_bytes: bytes, mime: str) -> None:
+    if not audio_bytes or len(audio_bytes) > _TTS_CACHE_MAX_BYTES:
+        return
+    _TTS_AUDIO_CACHE[key] = (audio_bytes, mime)
+    _TTS_AUDIO_CACHE.move_to_end(key)
+    while len(_TTS_AUDIO_CACHE) > _TTS_CACHE_MAX_ITEMS:
+        _TTS_AUDIO_CACHE.popitem(last=False)
+
 
 def _split_tts_chunks(text: str, max_chars: int = 320, max_chunks: int = 5) -> List[str]:
     """Split text along sentence boundaries into short chunks so Addis TTS stays fast and never cuts off."""
@@ -701,10 +744,17 @@ def _unframe_addis_audio_stream(raw: bytes) -> bytes:
 
 
 async def _discover_addis_voice_id(
-    client: httpx.AsyncClient, base: str, api_key: str, language_code: str
+    base: str, api_key: str, language_code: str
 ) -> Optional[str]:
-    """Fetch default/available Addis voice ID for a language from /voice/voices."""
-    voices_resp = await client.get(
+    """Fetch default/available Addis voice ID for a language from /voice/voices (cached 10m)."""
+    cache_key = (base, language_code)
+    cached_entry = _ADDIS_DISCOVERED_CACHE.get(cache_key)
+    now = time.monotonic()
+    if cached_entry is not None and cached_entry[1] > now:
+        return cached_entry[0]
+
+    discovery_client = _get_speech_async_client(12.0)
+    voices_resp = await discovery_client.get(
         f"{base}/voice/voices",
         headers={"x-api-key": api_key},
         params={"language": language_code},
@@ -715,9 +765,9 @@ async def _discover_addis_voice_id(
     items = vdata.get("voices") or vdata.get("data") or (vdata if isinstance(vdata, list) else [])
     available = [v for v in items if isinstance(v, dict) and v.get("is_available", True)]
     preferred = next((v for v in available if v.get("is_default")), available[0] if available else None)
-    if preferred:
-        return preferred.get("voice_id") or preferred.get("id")
-    return None
+    resolved = (preferred.get("voice_id") or preferred.get("id")) if preferred else None
+    _ADDIS_DISCOVERED_CACHE[cache_key] = (resolved, now + 600.0)
+    return resolved
 
 
 async def _synthesize_with_addis_tts(
@@ -739,6 +789,9 @@ async def _synthesize_with_addis_tts(
     }
     chunks = _split_tts_chunks(text)
     candidates = list(_ADDIS_TTS_VOICE_CANDIDATES.get(language_code, []))
+    cached_voice = _ADDIS_PREFERRED_VOICE_CACHE.get((base, language_code))
+    if cached_voice:
+        candidates = [cached_voice] + [c for c in candidates if c != cached_voice]
 
     async def _post_chunk(client: httpx.AsyncClient, chunk_text: str, voice_id: str) -> bytes:
         resp = await client.post(
@@ -759,47 +812,48 @@ async def _synthesize_with_addis_tts(
         return audio
 
     try:
-        async with httpx.AsyncClient(timeout=25.0) as client:
-            last_exc: Optional[Exception] = None
-            tried_discovery = False
-            idx = 0
-            while idx < len(candidates):
-                voice_id = candidates[idx]
-                idx += 1
-                try:
-                    sem = asyncio.Semaphore(3)
+        client = _get_speech_async_client(20.0)
+        last_exc: Optional[Exception] = None
+        tried_discovery = False
+        idx = 0
+        while idx < len(candidates):
+            voice_id = candidates[idx]
+            idx += 1
+            try:
+                sem = asyncio.Semaphore(4)
 
-                    async def _guarded(c_text: str) -> bytes:
-                        async with sem:
-                            return await _post_chunk(client, c_text, voice_id)
+                async def _guarded(c_text: str) -> bytes:
+                    async with sem:
+                        return await _post_chunk(client, c_text, voice_id)
 
-                    chunk_audios = list(await asyncio.gather(*(_guarded(c) for c in chunks)))
-                    combined = _join_mp3_chunks(chunk_audios)
-                    if combined and len(combined) > 100:
-                        return combined, "audio/mpeg", None
-                except httpx.HTTPStatusError as exc:
-                    last_exc = exc
-                    if (
-                        exc.response.status_code in {400, 404, 422}
-                        and idx == len(candidates)
-                        and not tried_discovery
-                    ):
-                        tried_discovery = True
-                        discovered = await _discover_addis_voice_id(client, base, api_key, language_code)
-                        if discovered and discovered not in candidates:
-                            candidates.append(discovered)
-                    if exc.response.status_code in {400, 404, 422}:
-                        continue
-                    raise
-                except Exception as exc:
-                    last_exc = exc
-                    if idx < len(candidates):
-                        continue
-                    raise
+                chunk_audios = list(await asyncio.gather(*(_guarded(c) for c in chunks)))
+                combined = _join_mp3_chunks(chunk_audios)
+                if combined and len(combined) > 100:
+                    _ADDIS_PREFERRED_VOICE_CACHE[(base, language_code)] = voice_id
+                    return combined, "audio/mpeg", None
+            except httpx.HTTPStatusError as exc:
+                last_exc = exc
+                if (
+                    exc.response.status_code in {400, 404, 422}
+                    and idx == len(candidates)
+                    and not tried_discovery
+                ):
+                    tried_discovery = True
+                    discovered = await _discover_addis_voice_id(base, api_key, language_code)
+                    if discovered and discovered not in candidates:
+                        candidates.append(discovered)
+                if exc.response.status_code in {400, 404, 422}:
+                    continue
+                raise
+            except Exception as exc:
+                last_exc = exc
+                if idx < len(candidates):
+                    continue
+                raise
 
-            if last_exc is not None:
-                raise last_exc
-            return None, None, "Addis AI returned empty audio"
+        if last_exc is not None:
+            raise last_exc
+        return None, None, "Addis AI returned empty audio"
     except httpx.HTTPStatusError as exc:
         body = (exc.response.text or "")[:160]
         reason = f"Addis AI TTS HTTP {exc.response.status_code}: {body}" if body else f"Addis AI TTS HTTP {exc.response.status_code}"
@@ -812,7 +866,7 @@ async def _synthesize_with_addis_tts(
 
 
 async def synthesize_speech(text: str, language_code: str = "en") -> tuple[bytes, str]:
-    """Synthesize speech audio: Addis AI Voices 2 (when ADDIS_API_KEY set), edge-tts, or MMS-TTS."""
+    """Synthesize speech audio with bounded LRU cache: Addis AI Voices 2, edge-tts, or MMS-TTS."""
     lang_norm = language_code.lower()
     clean_text = prepare_text_for_speech(text, lang_norm)
     if not clean_text:
@@ -821,10 +875,17 @@ async def synthesize_speech(text: str, language_code: str = "en") -> tuple[bytes
             detail="Text for speech synthesis cannot be empty.",
         )
 
+    addis_configured = bool((get_settings().addis_api_key or "").strip())
+    cache_key = (lang_norm, clean_text, addis_configured)
+    cached = _get_cached_tts_audio(cache_key)
+    if cached is not None:
+        return cached
+
     addis_err: Optional[str] = None
     if lang_norm in _ADDIS_TTS_VOICE_CANDIDATES:
         addis_bytes, addis_mime, addis_err = await _synthesize_with_addis_tts(clean_text, lang_norm)
         if addis_bytes is not None and addis_mime is not None:
+            _store_cached_tts_audio(cache_key, addis_bytes, addis_mime)
             return addis_bytes, addis_mime
 
     if lang_norm in _EDGE_TTS_VOICE_CANDIDATES:
@@ -840,6 +901,7 @@ async def synthesize_speech(text: str, language_code: str = "en") -> tuple[bytes
                             buf.write(chunk["data"])
                     audio_bytes = buf.getvalue()
                     if audio_bytes:
+                        _store_cached_tts_audio(cache_key, audio_bytes, "audio/mpeg")
                         return audio_bytes, "audio/mpeg"
                 except Exception as exc:
                     logger.warning("edge-tts voice %s failed for %s: %s", voice, lang_norm, exc)
@@ -848,7 +910,9 @@ async def synthesize_speech(text: str, language_code: str = "en") -> tuple[bytes
 
     if lang_norm in _MMS_TTS_MODEL_MAP:
         try:
-            return _synthesize_with_mms_tts(clean_text, lang_norm), "audio/wav"
+            wav_bytes = _synthesize_with_mms_tts(clean_text, lang_norm)
+            _store_cached_tts_audio(cache_key, wav_bytes, "audio/wav")
+            return wav_bytes, "audio/wav"
         except HTTPException as exc:
             if addis_err:
                 raise HTTPException(

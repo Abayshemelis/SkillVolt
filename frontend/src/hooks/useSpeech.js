@@ -66,11 +66,65 @@ function pickRecorderMimeType() {
   return candidates.find((type) => MediaRecorder.isTypeSupported(type)) || "";
 }
 
+function splitSpeechChunks(text, firstMax = 160, nextMax = 300) {
+  const normalized = String(text || "").replace(/\s+/g, " ").trim();
+  if (!normalized) return [];
+
+  const rawParts = normalized
+    .split(/(?<=[.!?።፧\n])\s+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const units = rawParts.length > 0 ? rawParts : [normalized];
+
+  const chunks = [];
+  let current = "";
+  const currentLimit = () => (chunks.length === 0 ? firstMax : nextMax);
+
+  const pushLongUnit = (unit) => {
+    const words = unit.split(" ");
+    let buf = "";
+    for (const word of words) {
+      const limit = currentLimit();
+      const next = buf ? `${buf} ${word}` : word;
+      if (next.length <= limit) {
+        buf = next;
+      } else {
+        if (buf) chunks.push(buf);
+        buf = word;
+      }
+    }
+    if (buf) current = buf;
+  };
+
+  for (const unit of units) {
+    const limit = currentLimit();
+    if (!current && unit.length > limit) {
+      pushLongUnit(unit);
+      continue;
+    }
+    const candidate = current ? `${current} ${unit}` : unit;
+    if (candidate.length <= limit) {
+      current = candidate;
+    } else {
+      if (current) chunks.push(current);
+      if (unit.length > currentLimit()) {
+        current = "";
+        pushLongUnit(unit);
+      } else {
+        current = unit;
+      }
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
+
 export function useSpeech(languageCode) {
   const [isListening, setIsListening] = useState(false);
   const [transcript, setTranscript] = useState("");
   const [speechError, setSpeechError] = useState("");
   const [speakingId, setSpeakingId] = useState(null);
+  const [audioLoadingId, setAudioLoadingId] = useState(null);
   const [amharicVoiceAvailable, setAmharicVoiceAvailable] = useState(false);
   const [voiceNotice, setVoiceNotice] = useState("");
   const [serverAsrEnabled, setServerAsrEnabled] = useState(languageCode === "am");
@@ -83,6 +137,9 @@ export function useSpeech(languageCode) {
   const onAudioReadyRef = useRef(null);
   const audioRef = useRef(null);
   const audioUrlRef = useRef(null);
+  const playbackTokenRef = useRef(0);
+  const ttsAbortRef = useRef(null);
+  const ttsCacheRef = useRef(new Map());
 
   const SpeechRecognitionAPI =
     typeof window !== "undefined"
@@ -358,10 +415,17 @@ export function useSpeech(languageCode) {
   }, [useServerAsr]);
 
   const stopAudio = useCallback(() => {
+    playbackTokenRef.current += 1;
+    if (ttsAbortRef.current) {
+      ttsAbortRef.current.abort();
+      ttsAbortRef.current = null;
+    }
     if (ttsSupported) {
       window.speechSynthesis.cancel();
     }
     if (audioRef.current) {
+      audioRef.current.onended = null;
+      audioRef.current.onerror = null;
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
       audioRef.current = null;
@@ -370,44 +434,116 @@ export function useSpeech(languageCode) {
       URL.revokeObjectURL(audioUrlRef.current);
       audioUrlRef.current = null;
     }
+    setAudioLoadingId(null);
     setSpeakingId(null);
   }, [ttsSupported]);
 
   const playServerTts = useCallback(
     async (id, text, nativeBrowserFallback = null) => {
+      const token = playbackTokenRef.current + 1;
+      playbackTokenRef.current = token;
+      const controller = new AbortController();
+      ttsAbortRef.current = controller;
+
       try {
         setSpeakingId(id);
+        setAudioLoadingId(id);
+
+        const chunks = splitSpeechChunks(text);
+        if (chunks.length === 0) {
+          stopAudio();
+          return;
+        }
+
         const headers = { "Content-Type": "application/json" };
         const csrf = getCsrfToken();
         const sessionId = getOrCreateSessionId();
         if (csrf) headers["X-CSRF-Token"] = csrf;
         if (sessionId) headers["X-Session-Id"] = sessionId;
-        const res = await fetch("/api/v1/assistant/tts", {
-          method: "POST",
-          headers,
-          credentials: "include",
-          body: JSON.stringify({ text, language: languageCode }),
-        });
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.detail || `TTS HTTP ${res.status}`);
-        }
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        audioUrlRef.current = url;
-        const audio = new Audio(url);
-        audioRef.current = audio;
-        audio.onended = () => stopAudio();
-        audio.onerror = () => {
-          stopAudio();
-          setSpeechError(
-            languageCode === "am"
-              ? "የድምጽ ማጫወት አልተሳካም። እባክዎ ማብራሪያውን በጽሑፍ ያንብቡ።"
-              : "Audio playback failed. Please read the text explanation."
-          );
+
+        const fetchChunkBlob = async (chunkText) => {
+          const cacheKey = `${languageCode}:${chunkText}`;
+          const cached = ttsCacheRef.current.get(cacheKey);
+          if (cached) return cached;
+
+          const res = await fetch("/api/v1/assistant/tts", {
+            method: "POST",
+            headers,
+            credentials: "include",
+            signal: controller.signal,
+            body: JSON.stringify({ text: chunkText, language: languageCode }),
+          });
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.detail || `TTS HTTP ${res.status}`);
+          }
+          const blob = await res.blob();
+          const cache = ttsCacheRef.current;
+          cache.set(cacheKey, blob);
+          if (cache.size > 40) {
+            const oldestKey = cache.keys().next().value;
+            if (oldestKey !== undefined) cache.delete(oldestKey);
+          }
+          return blob;
         };
-        await audio.play();
+
+        const chunkPromises = new Array(chunks.length);
+        const ensureChunk = (idx) => {
+          if (idx >= chunks.length) return null;
+          if (!chunkPromises[idx]) {
+            chunkPromises[idx] = fetchChunkBlob(chunks[idx]);
+          }
+          return chunkPromises[idx];
+        };
+
+        // Start Chunk 0 immediately and prefetch Chunk 1 in parallel so audio continues smoothly
+        ensureChunk(0);
+        if (chunks.length > 1) ensureChunk(1);
+
+        for (let idx = 0; idx < chunks.length; idx += 1) {
+          if (playbackTokenRef.current !== token) return;
+
+          const blob = await ensureChunk(idx);
+          if (playbackTokenRef.current !== token) return;
+
+          // Prefetch two chunks ahead while the current chunk is playing
+          if (idx + 2 < chunks.length) ensureChunk(idx + 2);
+
+          if (idx === 0) {
+            setAudioLoadingId(null);
+          }
+
+          const url = URL.createObjectURL(blob);
+          audioUrlRef.current = url;
+          const audio = new Audio(url);
+          audioRef.current = audio;
+
+          try {
+            await new Promise((resolve, reject) => {
+              audio.onended = () => resolve();
+              audio.onerror = () => reject(new Error("Audio playback failed."));
+              audio.play().catch(reject);
+            });
+          } finally {
+            if (audioRef.current === audio) {
+              audio.onended = null;
+              audio.onerror = null;
+              audioRef.current = null;
+            }
+            if (audioUrlRef.current === url) {
+              URL.revokeObjectURL(url);
+              audioUrlRef.current = null;
+            }
+          }
+        }
+
+        if (playbackTokenRef.current === token) {
+          stopAudio();
+        }
       } catch (err) {
+        if (err?.name === "AbortError" || playbackTokenRef.current !== token) {
+          return;
+        }
         stopAudio();
         if (nativeBrowserFallback) {
           nativeBrowserFallback();
@@ -496,6 +632,7 @@ export function useSpeech(languageCode) {
     speechError,
     setSpeechError,
     speakingId,
+    audioLoadingId,
     startListening,
     stopListening,
     speak,

@@ -2655,3 +2655,188 @@ def test_notifications_bell_triggers_isolation_and_telegram_email_alerts(client:
     assert diag_json["telegram"]["status_code"] == 403
     assert "bot can't initiate conversation" in diag_json["telegram"]["detail"]
     assert "telegram-secret-token" not in diag.text
+
+
+def test_streaming_chat_and_tts_caching_latency_optimizations(client: TestClient, monkeypatch):
+    import httpx
+    from app.services import ai_engine, speech_service
+
+    # 1. Stream endpoint enforces authentication
+    unauth = client.post(
+        "/api/v1/assistant/chat/stream",
+        json={"message": "What is DNS?", "explanation_language": "en"},
+    )
+    assert unauth.status_code == 401
+
+    # 2. Incremental JSON answer extraction for live SSE typing
+    assert ai_engine._extract_live_answer_prefix('{"steps": ["x"]') is None
+    assert (
+        ai_engine._extract_live_answer_prefix('{"answer": "Hello\\n\\"AI\\" world')
+        == 'Hello\n"AI" world'
+    )
+    assert (
+        ai_engine._extract_live_answer_prefix('{"answer": "Done.", "steps": ["one"]}')
+        == "Done."
+    )
+
+    learner_a_headers, _ua = _create_google_session_headers("stream_a@gmail.com")
+    learner_b_headers, _ub = _create_google_session_headers("stream_b@gmail.com")
+
+    ai_engine._UNAVAILABLE_MODEL_UNTIL.clear()
+    speech_service._TTS_AUDIO_CACHE.clear()
+    attempted_models = []
+
+    class _MockStreamResponse:
+        def __init__(self, status_code: int, lines=None, req=None):
+            self.status_code = status_code
+            self._lines = lines or []
+            self.request = req
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise httpx.HTTPStatusError(
+                    f"HTTP {self.status_code}",
+                    request=self.request,
+                    response=httpx.Response(self.status_code, request=self.request),
+                )
+
+        async def aiter_lines(self):
+            for line in self._lines:
+                yield line
+
+    class _MockStreamCtx:
+        def __init__(self, resp):
+            self._resp = resp
+
+        async def __aenter__(self):
+            return self._resp
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+    def fake_stream(self_client, method, url, **kwargs):
+        payload = kwargs.get("json") or {}
+        model = payload.get("model")
+        attempted_models.append(model)
+        assert method == "POST"
+        assert url == "https://mock.llm/v1/chat/completions"
+        assert payload.get("stream") is True
+        req = httpx.Request(method, url)
+        if model == "broken-404-model":
+            return _MockStreamCtx(_MockStreamResponse(404, req=req))
+        sse_lines = [
+            'data: {"choices":[{"delta":{"content":"{\\"answer\\": \\"DNS maps "}}]}',
+            'data: {"choices":[{"delta":{"content":"names to "}}]}',
+            (
+                'data: {"choices":[{"delta":{"content":"IP addresses.\\", '
+                '\\"examples\\": [\\"8.8.8.8\\"], '
+                '\\"steps\\": [\\"Query resolver\\"], '
+                '\\"analogy\\": \\"Like a phonebook.\\", '
+                '\\"suggested_follow_up\\": [\\"How does DNS cache work?\\"]}"}}]}'
+            ),
+            "data: [DONE]",
+        ]
+        return _MockStreamCtx(_MockStreamResponse(200, lines=sse_lines, req=req))
+
+    monkeypatch.setattr(httpx.AsyncClient, "stream", fake_stream)
+    teaching_engine.primary = ai_engine.OpenAICompatibleProvider(
+        api_key="test-key",
+        base_url="https://mock.llm/v1",
+        model="broken-404-model",
+        fallback_models=["fast-ok-model"],
+    )
+
+    try:
+        # 3. Live SSE stream with 404 model cooldown fallback and DB persistence
+        res = client.post(
+            "/api/v1/assistant/chat/stream",
+            headers=learner_a_headers,
+            json={
+                "message": "What is DNS?",
+                "explanation_language": "en",
+                "learning_level": "beginner",
+                "technical_term_mode": "mixed",
+            },
+        )
+        assert res.status_code == 200
+        assert res.headers["content-type"].startswith("text/event-stream")
+        assert res.headers.get("x-accel-buffering") == "no"
+
+        events = [
+            json.loads(line[5:].strip())
+            for line in res.text.splitlines()
+            if line.startswith("data:") and line[5:].strip()
+        ]
+        deltas = [ev["text"] for ev in events if ev.get("type") == "delta"]
+        done_events = [ev for ev in events if ev.get("type") == "done"]
+        assert len(deltas) >= 2
+        assert "".join(deltas) == "DNS maps names to IP addresses."
+        assert len(done_events) == 1
+        final_resp = done_events[0]["response"]
+        assert final_resp["answer"] == "DNS maps names to IP addresses."
+        assert final_resp["provider_mode"] == "external_llm"
+        conv_id = final_resp["conversation_id"]
+        assert conv_id and final_resp["message_id"]
+        assert attempted_models == ["broken-404-model", "fast-ok-model"]
+        assert ("https://mock.llm/v1", "broken-404-model") in ai_engine._UNAVAILABLE_MODEL_UNTIL
+
+        # 4. IDOR protection blocks streaming into another user's conversation before opening stream
+        forbidden = client.post(
+            "/api/v1/assistant/chat/stream",
+            headers=learner_b_headers,
+            json={
+                "message": "Hijack attempt",
+                "explanation_language": "en",
+                "conversation_id": conv_id,
+                "history": [{"sender": "user", "content": "prior"}],
+            },
+        )
+        assert forbidden.status_code == 403
+
+        # 5. Subsequent stream skips cooled-down 404 model directly
+        attempted_models.clear()
+        res_cached_skip = client.post(
+            "/api/v1/assistant/chat/stream",
+            headers=learner_a_headers,
+            json={
+                "message": "Follow up on DNS?",
+                "explanation_language": "en",
+                "conversation_id": conv_id,
+            },
+        )
+        assert res_cached_skip.status_code == 200
+        assert attempted_models == ["fast-ok-model"]
+
+        # Verify persisted turns in conversation history
+        conv_res = client.get(f"/api/v1/conversations/{conv_id}", headers=learner_a_headers)
+        assert conv_res.status_code == 200
+        msgs = conv_res.json()["messages"]
+        assert len(msgs) == 4
+        assert msgs[1]["content"] == "DNS maps names to IP addresses."
+
+        # 6. Server-side TTS LRU caching avoids repeated upstream synthesis for identical text
+        tts_calls = {"count": 0}
+
+        async def fake_addis_tts_cached(clean_text: str, lang_norm: str):
+            tts_calls["count"] += 1
+            return (b"ID3CACHEAUDIO" + clean_text.encode("utf-8")[:32]), "audio/mpeg", None
+
+        monkeypatch.setattr(speech_service, "_synthesize_with_addis_tts", fake_addis_tts_cached)
+        tts_payload = {"text": "DNS translates names into numbers.", "language": "am"}
+        tts_first = client.post("/api/v1/assistant/tts", headers=learner_a_headers, json=tts_payload)
+        tts_second = client.post("/api/v1/assistant/tts", headers=learner_a_headers, json=tts_payload)
+        assert tts_first.status_code == 200
+        assert tts_second.status_code == 200
+        assert tts_first.content == tts_second.content
+        assert tts_calls["count"] == 1
+
+        tts_third = client.post(
+            "/api/v1/assistant/tts",
+            headers=learner_a_headers,
+            json={"text": "A brand new sentence misses cache.", "language": "am"},
+        )
+        assert tts_third.status_code == 200
+        assert tts_calls["count"] == 2
+    finally:
+        ai_engine._UNAVAILABLE_MODEL_UNTIL.clear()
+        speech_service._TTS_AUDIO_CACHE.clear()

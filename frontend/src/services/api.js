@@ -132,6 +132,76 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  chatStream: async (payload, { onDelta = null, signal = null } = {}) => {
+    const sessionId = getOrCreateSessionId();
+    const headers = { "Content-Type": "application/json" };
+    if (sessionId) headers["X-Session-Id"] = sessionId;
+    const csrf = getCsrfToken();
+    if (csrf) headers["X-CSRF-Token"] = csrf;
+
+    const res = await fetch(`${API_BASE}/assistant/chat/stream`, {
+      method: "POST",
+      headers,
+      credentials: "include",
+      signal,
+      body: JSON.stringify(payload),
+    });
+
+    if (res.status === 401) {
+      unauthorizedHandler?.("/assistant/chat/stream");
+    }
+
+    const contentType = res.headers.get("content-type") || "";
+    if (!res.ok || !res.body || !contentType.includes("text/event-stream")) {
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(
+          typeof data.detail === "string"
+            ? data.detail
+            : "Something went wrong. Please try again."
+        );
+      }
+      return data;
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let finalResponse = null;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const blocks = buffer.split("\n\n");
+      buffer = blocks.pop() || "";
+
+      for (const block of blocks) {
+        const line = block
+          .split("\n")
+          .find((l) => l.startsWith("data:"));
+        if (!line) continue;
+        let evt;
+        try {
+          evt = JSON.parse(line.slice(5).trim());
+        } catch {
+          continue;
+        }
+        if (evt.type === "delta" && evt.text) {
+          onDelta?.(evt.text);
+        } else if (evt.type === "done" && evt.response) {
+          finalResponse = evt.response;
+        } else if (evt.type === "error") {
+          throw new Error(evt.detail || "Failed to generate AI response.");
+        }
+      }
+    }
+
+    if (!finalResponse) {
+      throw new Error("Stream ended before the complete response was received.");
+    }
+    return finalResponse;
+  },
   analyzeImage: (formData) =>
     request("/assistant/image", {
       method: "POST",
