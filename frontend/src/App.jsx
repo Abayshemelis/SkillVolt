@@ -12,6 +12,7 @@ const LearningInterface = lazy(() => import("./components/LearningInterface"));
 const TopicsAndQuizzes = lazy(() => import("./components/TopicsAndQuizzes"));
 const Dashboard = lazy(() => import("./components/Dashboard"));
 const AdminPanel = lazy(() => import("./components/AdminPanel"));
+const FeedbackModal = lazy(() => import("./components/FeedbackModal"));
 
 // Map URL path <-> view name
 const PATH_TO_VIEW = {
@@ -122,6 +123,7 @@ export default function App() {
   const [contactInfo, setContactInfo] = useState(buildFallbackContactInfo);
   const [user, setUser] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [theme, setTheme] = useState(() => {
     try {
       return localStorage.getItem("skillvolt_theme") === "dark" ? "dark" : "light";
@@ -455,6 +457,7 @@ export default function App() {
   const handleLogout = async () => {
     await api.logout();
     setUser(null);
+    setFeedbackOpen(false);
     setInitialQuestion("");
     setResumeConversationId(null);
     try {
@@ -489,6 +492,19 @@ export default function App() {
       </div>
     </div>
   );
+
+  const feedbackModal =
+    user && feedbackOpen ? (
+      <Suspense fallback={null}>
+        <FeedbackModal
+          open={feedbackOpen}
+          onClose={() => setFeedbackOpen(false)}
+          language={language}
+          theme={theme}
+          user={user}
+        />
+      </Suspense>
+    ) : null;
 
   // Protected route fallback guard — render LoginPage immediately if not authenticated
   if ((PROTECTED_VIEWS.has(view) && !user) || view === "login") {
@@ -551,18 +567,22 @@ export default function App() {
 
   if (view === "dashboard") {
     return (
-      <Suspense fallback={routeFallback}>
-        <Dashboard
-          language={language}
-          onBackHome={() => setView("landing")}
-          onOpenLearn={handleStartLearning}
-          onOpenTopics={() => setView("topics")}
-          onResumeConversation={handleResumeConversation}
-          onLogout={handleLogout}
-          theme={theme}
-          onToggleTheme={toggleTheme}
-        />
-      </Suspense>
+      <>
+        <Suspense fallback={routeFallback}>
+          <Dashboard
+            language={language}
+            onBackHome={() => setView("landing")}
+            onOpenLearn={handleStartLearning}
+            onOpenTopics={() => setView("topics")}
+            onOpenFeedback={() => setFeedbackOpen(true)}
+            onResumeConversation={handleResumeConversation}
+            onLogout={handleLogout}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+          />
+        </Suspense>
+        {feedbackModal}
+      </>
     );
   }
 
@@ -622,48 +642,56 @@ export default function App() {
 
   if (view === "topics") {
     return (
-      <Suspense fallback={routeFallback}>
-        <TopicsAndQuizzes
-          language={language}
-          onLanguageChange={handleLanguageChange}
-          languages={languages}
-          onBackHome={() => setView("landing")}
-          onAskTopicQuestion={handleStartLearning}
-          onNavigate={setView}
-          user={user}
-          contactInfo={contactInfo}
-          theme={theme}
-          onToggleTheme={toggleTheme}
-        />
-      </Suspense>
+      <>
+        <Suspense fallback={routeFallback}>
+          <TopicsAndQuizzes
+            language={language}
+            onLanguageChange={handleLanguageChange}
+            languages={languages}
+            onBackHome={() => setView("landing")}
+            onAskTopicQuestion={handleStartLearning}
+            onOpenFeedback={() => setFeedbackOpen(true)}
+            onNavigate={setView}
+            user={user}
+            contactInfo={contactInfo}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+          />
+        </Suspense>
+        {feedbackModal}
+      </>
     );
   }
 
   if (view === "learn") {
     return (
-      <Suspense fallback={routeFallback}>
-        <LearningInterface
-          language={language}
-          onLanguageChange={handleLanguageChange}
-          learningLevel={learningLevel}
-          onLearningLevelChange={setLearningLevel}
-          techTermMode={techTermMode}
-          onTechTermModeChange={setTechTermMode}
-          initialQuestion={initialQuestion}
-          onClearInitialQuestion={() => setInitialQuestion("")}
-          languages={languages}
-          resumeConversationId={resumeConversationId}
-          onClearResumeConversation={() => setResumeConversationId(null)}
-          onBackHome={() => setView("landing")}
-          onOpenTopics={() => setView("topics")}
-          onOpenDashboard={() => setView("dashboard")}
-          onOpenAdmin={() => setView("admin")}
-          onLogout={handleLogout}
-          user={user}
-          theme={theme}
-          onToggleTheme={toggleTheme}
-        />
-      </Suspense>
+      <>
+        <Suspense fallback={routeFallback}>
+          <LearningInterface
+            language={language}
+            onLanguageChange={handleLanguageChange}
+            learningLevel={learningLevel}
+            onLearningLevelChange={setLearningLevel}
+            techTermMode={techTermMode}
+            onTechTermModeChange={setTechTermMode}
+            initialQuestion={initialQuestion}
+            onClearInitialQuestion={() => setInitialQuestion("")}
+            languages={languages}
+            resumeConversationId={resumeConversationId}
+            onClearResumeConversation={() => setResumeConversationId(null)}
+            onBackHome={() => setView("landing")}
+            onOpenTopics={() => setView("topics")}
+            onOpenDashboard={() => setView("dashboard")}
+            onOpenAdmin={() => setView("admin")}
+            onOpenFeedback={() => setFeedbackOpen(true)}
+            onLogout={handleLogout}
+            user={user}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+          />
+        </Suspense>
+        {feedbackModal}
+      </>
     );
   }
 

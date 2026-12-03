@@ -8,6 +8,7 @@ from sqlalchemy import Engine, inspect, text
 
 MIGRATION_001_GOOGLE_AUTH = "001_google_auth_users_and_sessions"
 MIGRATION_002_FEEDBACK_USER_AND_STATUS = "002_feedback_user_and_status"
+MIGRATION_003_FEEDBACK_CATEGORY = "003_feedback_category"
 
 
 def _migration_applied(engine: Engine, version: str) -> bool:
@@ -168,6 +169,30 @@ def _migrate_feedback_records(engine: Engine) -> None:
         )
 
 
+def _migrate_feedback_category(engine: Engine) -> None:
+    """Add non-null feedback category column defaulting existing rows to ai_answer."""
+    inspector = inspect(engine)
+    if "feedback_records" not in inspector.get_table_names():
+        return
+    cols = {c["name"] for c in inspector.get_columns("feedback_records")}
+    if "category" in cols:
+        return
+    dialect = engine.dialect.name
+    with engine.begin() as conn:
+        if dialect == "postgresql":
+            conn.execute(
+                text(
+                    "ALTER TABLE feedback_records ADD COLUMN category VARCHAR(40) NOT NULL DEFAULT 'ai_answer'"
+                )
+            )
+        else:
+            conn.execute(
+                text(
+                    "ALTER TABLE feedback_records ADD COLUMN category VARCHAR(40) DEFAULT 'ai_answer' NOT NULL"
+                )
+            )
+
+
 def run_migrations(engine: Engine) -> None:
     """Apply pending schema migrations idempotently without dropping existing learning records."""
     from app.db import models  # noqa: F401
@@ -188,4 +213,8 @@ def run_migrations(engine: Engine) -> None:
     if not _migration_applied(engine, MIGRATION_002_FEEDBACK_USER_AND_STATUS):
         _migrate_feedback_records(engine)
         _record_migration(engine, MIGRATION_002_FEEDBACK_USER_AND_STATUS)
+
+    if not _migration_applied(engine, MIGRATION_003_FEEDBACK_CATEGORY):
+        _migrate_feedback_category(engine)
+        _record_migration(engine, MIGRATION_003_FEEDBACK_CATEGORY)
 

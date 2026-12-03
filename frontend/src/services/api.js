@@ -210,10 +210,11 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ status }),
     }),
-  adminFeedback: ({ rating = "", status = "" } = {}) => {
+  adminFeedback: ({ rating = "", status = "", category = "" } = {}) => {
     const params = new URLSearchParams();
     if (rating) params.set("rating", rating);
     if (status) params.set("status", status);
+    if (category) params.set("category", category);
     const qs = params.toString() ? `?${params.toString()}` : "";
     return request(`/admin/feedback${qs}`);
   },

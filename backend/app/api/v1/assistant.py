@@ -266,13 +266,23 @@ async def submit_image_question(
     return AIResponseSchema(**data)
 
 
-@router.post("/feedback", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/feedback",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(enforce_rate_limit)],
+)
 def submit_feedback(
     payload: FeedbackRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     comment = payload.comment.strip() if payload.comment else None
+    if not payload.message_id and payload.category != "ai_answer" and (not comment or len(comment) < 5):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Please enter at least 5 characters describing your feedback.",
+        )
+
     existing = None
     if payload.message_id:
         target_msg = db.query(Message).filter(Message.id == payload.message_id).first()
@@ -304,20 +314,23 @@ def submit_feedback(
         existing.rating = payload.rating
         if comment:
             existing.comment = comment
+        existing.category = "ai_answer"
         existing.status = "new"
         db.commit()
-        return {"status": "recorded", "id": existing.id}
+        return {"status": "recorded", "id": existing.id, "category": existing.category}
 
+    category = "ai_answer" if payload.message_id else payload.category
     record = FeedbackRecord(
         user_id=current_user.id,
         message_id=payload.message_id,
+        category=category,
         rating=payload.rating,
         comment=comment or None,
         status="new",
     )
     db.add(record)
     db.commit()
-    return {"status": "recorded", "id": record.id}
+    return {"status": "recorded", "id": record.id, "category": record.category}
 
 
 @router.post("/tts", dependencies=[Depends(enforce_rate_limit)])

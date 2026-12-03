@@ -156,6 +156,7 @@ class FeedbackRecord(Base):
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
     message_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    category: Mapped[str] = mapped_column(String(40), default="ai_answer", nullable=False)
     rating: Mapped[str] = mapped_column(String(20), nullable=False)  # helpful | not_helpful
     comment: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="new", nullable=False)

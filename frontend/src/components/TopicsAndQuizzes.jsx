@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { BookOpen, CheckCircle2, ExternalLink, HelpCircle, MessageSquare } from "lucide-react";
+import { BookOpen, CheckCircle2, ExternalLink, HelpCircle, MessageSquare, ThumbsUp } from "lucide-react";
 import { api } from "../services/api";
 import Footer from "./Footer";
 import PublicNavbar from "./PublicNavbar";
@@ -15,6 +15,7 @@ export default function TopicsAndQuizzes({
   languages = [],
   onBackHome,
   onAskTopicQuestion,
+  onOpenFeedback,
   onNavigate,
   user = null,
   contactInfo = null,
@@ -209,6 +210,29 @@ export default function TopicsAndQuizzes({
             })}
           </div>
         </section>
+
+        {user && onOpenFeedback && (
+          <section className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-base sm:text-lg font-bold text-slate-900">
+                {isAm ? "አዲስ ርዕስ ይጠይቁ ወይም ግብረመልስ ይስጡ" : "Request a Topic or Share Learning Feedback"}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                {isAm
+                  ? "ተጨማሪ የቴክኖሎጂ ርዕሶች፣ ጥያቄዎች ወይም የቋንቋ ማሻሻያ ሀሳብ ካለዎት ያካፍሉን።"
+                  : "Want more technology lessons, language improvements, or quiz topics? Tell the SkillVolt team directly."}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenFeedback}
+              className="shrink-0 inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-4 py-2.5 rounded-xl transition"
+            >
+              <ThumbsUp className="w-4 h-4" />
+              <span>{isAm ? "ግብረመልስ ስጥ" : "Send Feedback"}</span>
+            </button>
+          </section>
+        )}
       </main>
 
       <Footer

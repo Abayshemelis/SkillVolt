@@ -1895,7 +1895,10 @@ def test_admin_contact_inbox_and_feedback_review_workflow(client: TestClient):
     assert fb_data["counts"]["total"] == 1
     assert fb_data["counts"]["helpful"] == 1
     assert fb_data["counts"]["new"] == 1
+    assert fb_data["counts"]["ai_answer"] == 1
+    assert fb_data["counts"]["general"] == 0
     item = fb_data["feedback"][0]
+    assert item["category"] == "ai_answer"
     assert item["learner"]["id"] == learner_user.id
     assert item["learner"]["full_name"] == "Hanna Tadesse"
     assert item["comment"] == "Very clear house analogy!"
@@ -1911,6 +1914,48 @@ def test_admin_contact_inbox_and_feedback_review_workflow(client: TestClient):
     fb_after = client.get("/api/v1/admin/feedback", headers=admin_headers).json()
     assert fb_after["counts"]["reviewed"] == 1
     assert fb_after["counts"]["new"] == 0
+
+    # 3. Separated General Platform Feedback (categories: language_quality, topic_request, bug_report, suggestion)
+    # Unauthenticated general feedback is rejected
+    assert (
+        client.post(
+            "/api/v1/assistant/feedback",
+            json={"category": "suggestion", "rating": "helpful", "comment": "Please add Git lessons."},
+        ).status_code
+        == 401
+    )
+    # Short/blank comment rejected on general feedback
+    assert (
+        client.post(
+            "/api/v1/assistant/feedback",
+            headers=learner_headers,
+            json={"category": "language_quality", "rating": "not_helpful", "comment": "hi"},
+        ).status_code
+        == 422
+    )
+    gen_fb = client.post(
+        "/api/v1/assistant/feedback",
+        headers=learner_headers,
+        json={
+            "category": "language_quality",
+            "rating": "not_helpful",
+            "comment": "Amharic explanation for DNS could include a clearer analogy.",
+        },
+    )
+    assert gen_fb.status_code == 201
+    assert gen_fb.json()["category"] == "language_quality"
+
+    gen_list = client.get(
+        "/api/v1/admin/feedback",
+        headers=admin_headers,
+        params={"category": "general"},
+    ).json()
+    assert gen_list["counts"]["total"] == 2
+    assert gen_list["counts"]["general"] == 1
+    assert gen_list["counts"]["ai_answer"] == 1
+    assert len(gen_list["feedback"]) == 1
+    assert gen_list["feedback"][0]["category"] == "language_quality"
+    assert gen_list["feedback"][0]["answer_preview"] is None
 
 
 def test_seo_security_audit_controls(client: TestClient, monkeypatch):

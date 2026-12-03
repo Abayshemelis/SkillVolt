@@ -12,6 +12,7 @@ import {
   Menu,
   MessageSquare,
   RefreshCw,
+  ThumbsUp,
   X,
   Zap,
 } from "lucide-react";
@@ -58,6 +59,7 @@ export default function Dashboard({
   onBackHome,
   onOpenLearn,
   onOpenTopics,
+  onOpenFeedback,
   onResumeConversation,
   onLogout,
   theme = "light",
@@ -170,6 +172,16 @@ export default function Dashboard({
               <BookOpen className="w-4 h-4 text-indigo-600" />
               <span>{isAm ? "ርዕሶች" : "Topics"}</span>
             </button>
+            {onOpenFeedback && (
+              <button
+                type="button"
+                onClick={onOpenFeedback}
+                className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs sm:text-sm font-medium text-slate-700 transition"
+              >
+                <ThumbsUp className="w-4 h-4 text-indigo-600" />
+                <span>{isAm ? "ግብረመልስ" : "Feedback"}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onOpenLearn()}
@@ -343,6 +355,33 @@ export default function Dashboard({
                 </span>
                 <ChevronRight className="w-4 h-4 opacity-50 shrink-0" />
               </button>
+
+              {onOpenFeedback && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenFeedback();
+                  }}
+                  className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl border text-sm font-medium transition text-left ${
+                    isDark
+                      ? "bg-[#171717] border-[#262626] text-zinc-200 hover:bg-[#1f1f1f]"
+                      : "bg-white border-slate-100 text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        isDark ? "bg-indigo-500/20 text-indigo-300" : "bg-indigo-50 text-indigo-600"
+                      }`}
+                    >
+                      <ThumbsUp className="w-4 h-4" />
+                    </span>
+                    <span className="truncate">{isAm ? "ግብረመልስ ስጥ" : "Send Feedback"}</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 opacity-50 shrink-0" />
+                </button>
+              )}
 
               <button
                 type="button"

@@ -244,22 +244,31 @@ def delete_resource(
 def list_learner_feedback(
     rating_filter: Optional[Literal["helpful", "not_helpful"]] = Query(default=None, alias="rating"),
     status_filter: Optional[Literal["new", "reviewed"]] = Query(default=None, alias="status"),
+    category_filter: Optional[
+        Literal["ai_answer", "language_quality", "topic_request", "bug_report", "suggestion", "general"]
+    ] = Query(default=None, alias="category"),
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    """Admin-only view of learner feedback ratings, optional comments, and linked AI answers."""
+    """Admin-only view of AI answer ratings and general learner feedback submissions."""
     base_query = db.query(FeedbackRecord)
     total_count = base_query.count()
     helpful_count = base_query.filter(FeedbackRecord.rating == "helpful").count()
     not_helpful_count = base_query.filter(FeedbackRecord.rating == "not_helpful").count()
     new_count = base_query.filter(FeedbackRecord.status == "new").count()
     reviewed_count = base_query.filter(FeedbackRecord.status == "reviewed").count()
+    ai_answer_count = base_query.filter(FeedbackRecord.category == "ai_answer").count()
+    general_count = base_query.filter(FeedbackRecord.category != "ai_answer").count()
 
     query = base_query
     if rating_filter:
         query = query.filter(FeedbackRecord.rating == rating_filter)
     if status_filter:
         query = query.filter(FeedbackRecord.status == status_filter)
+    if category_filter == "general":
+        query = query.filter(FeedbackRecord.category != "ai_answer")
+    elif category_filter:
+        query = query.filter(FeedbackRecord.category == category_filter)
     rows = query.order_by(FeedbackRecord.created_at.desc()).limit(200).all()
 
     msg_ids = {r.message_id for r in rows if r.message_id}
@@ -301,6 +310,7 @@ def list_learner_feedback(
                 "id": r.id,
                 "user_id": resolved_uid,
                 "message_id": r.message_id,
+                "category": getattr(r, "category", None) or ("ai_answer" if r.message_id else "suggestion"),
                 "rating": r.rating,
                 "comment": r.comment,
                 "status": r.status or "new",
@@ -327,6 +337,8 @@ def list_learner_feedback(
             "not_helpful": not_helpful_count,
             "new": new_count,
             "reviewed": reviewed_count,
+            "ai_answer": ai_answer_count,
+            "general": general_count,
         },
         "feedback": items,
     }

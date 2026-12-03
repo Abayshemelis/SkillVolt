@@ -27,6 +27,14 @@ import { api } from "../services/api";
 import AnalyticsDashboard from "./AnalyticsDashboard";
 import ThemeToggle from "./ThemeToggle";
 
+const FEEDBACK_CATEGORY_LABELS = {
+  ai_answer: "AI Answer",
+  language_quality: "Language Quality",
+  topic_request: "Topic Request",
+  bug_report: "Bug Report",
+  suggestion: "Suggestion",
+};
+
 function safeExternalHref(url) {
   const clean = String(url || "").trim();
   return clean.startsWith("https://") || clean.startsWith("http://") ? clean : "#";
@@ -74,7 +82,7 @@ export default function AdminPanel({
   const [contactCounts, setContactCounts] = useState({ total: 0, new: 0, read: 0, resolved: 0 });
   const [contactFilter, setContactFilter] = useState("all");
   const [feedbackItems, setFeedbackItems] = useState([]);
-  const [feedbackCounts, setFeedbackCounts] = useState({ total: 0, helpful: 0, not_helpful: 0, new: 0, reviewed: 0 });
+  const [feedbackCounts, setFeedbackCounts] = useState({ total: 0, helpful: 0, not_helpful: 0, new: 0, reviewed: 0, ai_answer: 0, general: 0 });
   const [feedbackFilter, setFeedbackFilter] = useState("all");
   const [busyItemId, setBusyItemId] = useState(null);
   const [newResource, setNewResource] = useState({
@@ -116,7 +124,7 @@ export default function AdminPanel({
       setContactMessages(msgRes.messages || []);
       setContactCounts(msgRes.counts || { total: 0, new: 0, read: 0, resolved: 0 });
       setFeedbackItems(fbRes.feedback || []);
-      setFeedbackCounts(fbRes.counts || { total: 0, helpful: 0, not_helpful: 0, new: 0, reviewed: 0 });
+      setFeedbackCounts(fbRes.counts || { total: 0, helpful: 0, not_helpful: 0, new: 0, reviewed: 0, ai_answer: 0, general: 0 });
     } catch (err) {
       setError(err.message || "Could not load workspace data");
     } finally {
@@ -201,7 +209,7 @@ export default function AdminPanel({
       await api.adminUpdateFeedback(feedbackId, nextStatus);
       const fbRes = await api.adminFeedback();
       setFeedbackItems(fbRes.feedback || []);
-      setFeedbackCounts(fbRes.counts || { total: 0, helpful: 0, not_helpful: 0, new: 0, reviewed: 0 });
+      setFeedbackCounts(fbRes.counts || { total: 0, helpful: 0, not_helpful: 0, new: 0, reviewed: 0, ai_answer: 0, general: 0 });
     } catch (err) {
       setError(err.message);
     } finally {
@@ -215,6 +223,8 @@ export default function AdminPanel({
 
   const filteredFeedbackItems = feedbackItems.filter((f) => {
     if (feedbackFilter === "new") return f.status === "new";
+    if (feedbackFilter === "general") return f.category && f.category !== "ai_answer";
+    if (feedbackFilter === "ai_answer") return !f.category || f.category === "ai_answer";
     if (feedbackFilter === "helpful") return f.rating === "helpful";
     if (feedbackFilter === "not_helpful") return f.rating === "not_helpful";
     return true;
@@ -824,18 +834,20 @@ export default function AdminPanel({
                 <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
                   <div>
                     <h2 className="font-semibold text-slate-900 text-base">
-                      {isAm ? "የተማሪዎች ግብረመልስ" : "Learner AI Tutor Feedback"}
+                      {isAm ? "የተማሪዎች ግብረመልስ" : "Learner Feedback"}
                     </h2>
                     <p className="text-xs text-slate-500 mt-0.5">
                       {isAm
-                        ? "ተማሪዎች በAI መልሶች ላይ የሰጡት ደረጃ እና አስተያየት።"
-                        : "Accept and review helpful / not helpful ratings and optional notes from learners."}
+                        ? "ተማሪዎች በAI መልሶች እና በመድረኩ ላይ የሰጡት ደረጃ እና አስተያየት።"
+                        : "Review general learner suggestions, language/bug reports, and AI answer ratings."}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {[
                       { id: "all", label: `All (${feedbackCounts.total})` },
                       { id: "new", label: `Unreviewed (${feedbackCounts.new})` },
+                      { id: "general", label: `General (${feedbackCounts.general ?? 0})` },
+                      { id: "ai_answer", label: `AI Answers (${feedbackCounts.ai_answer ?? 0})` },
                       { id: "helpful", label: `Helpful (${feedbackCounts.helpful})` },
                       { id: "not_helpful", label: `Needs Work (${feedbackCounts.not_helpful})` },
                     ].map((chip) => (
@@ -889,6 +901,10 @@ export default function AdminPanel({
                                 <ThumbsDown className="w-3.5 h-3.5" />
                               )}
                               <span>{fb.rating === "helpful" ? "Helpful" : "Not helpful"}</span>
+                            </span>
+
+                            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                              {FEEDBACK_CATEGORY_LABELS[fb.category] || fb.category || "Feedback"}
                             </span>
 
                             <span

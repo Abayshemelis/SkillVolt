@@ -165,8 +165,8 @@ export default function ContactPage({
           </h1>
           <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
             {isAm
-              ? "ጥያቄ፣ የትምህርት አስተያየት ወይም የትብብር ሀሳብ ካለዎት መልእክት ይላኩልን።"
-              : "Have questions about learning resources, language support, accessibility, or partnerships? Send us a message and it will be saved directly for our team."}
+              ? "ስለ አገልግሎት ድጋፍ፣ መለያ እርዳታ ወይም የትብብር ጥያቄዎች ካለዎት ለSkillVolt ቡድን መልእክት ይላኩ።"
+              : "Need help from our team, partnership info, or support inquiries? Send us a direct message and our team can reply by email."}
           </p>
         </div>
 
@@ -259,8 +259,11 @@ export default function ContactPage({
               </div>
             )}
 
-            <div className="pt-4 border-t border-slate-100 text-xs text-slate-500 leading-relaxed">
-              You do not need an account to contact us. Every valid message submitted here is stored securely on the backend.
+            <div className="pt-4 border-t border-slate-100 text-xs text-slate-500 leading-relaxed space-y-1.5">
+              <p>You do not need an account to contact us. Every valid message submitted here goes straight to the team inbox for email follow-up.</p>
+              <p className="text-slate-600">
+                <strong>Tip:</strong> Want to rate an AI lesson, report a bug, or suggest a topic? Sign in and use the in-app <strong>Feedback</strong> button.
+              </p>
             </div>
           </aside>
 

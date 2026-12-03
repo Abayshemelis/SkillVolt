@@ -53,6 +53,7 @@ export default function LearningInterface({
   onOpenTopics,
   onOpenDashboard,
   onOpenAdmin,
+  onOpenFeedback,
   onLogout,
   user,
   theme = "light",
@@ -549,6 +550,19 @@ export default function LearningInterface({
               <span className="truncate">{t.adminPanel}</span>
             </button>
           )}
+          {user && onOpenFeedback && (
+            <button
+              type="button"
+              onClick={() => {
+                closeIfDrawer();
+                onOpenFeedback();
+              }}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
+            >
+              <ThumbsUp className="w-4 h-4 text-indigo-600 shrink-0" />
+              <span className="truncate">{isAm ? "ግብረመልስ ስጥ" : "Send Feedback"}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -785,6 +799,16 @@ export default function LearningInterface({
                 title={t.adminPanel}
               >
                 <Shield className="w-4 h-4 text-amber-600" />
+              </button>
+            )}
+            {user && onOpenFeedback && (
+              <button
+                type="button"
+                onClick={onOpenFeedback}
+                className="p-2 rounded-lg text-slate-700 hover:bg-slate-100 transition"
+                title={isAm ? "ግብረመልስ ስጥ" : "Send Feedback"}
+              >
+                <ThumbsUp className="w-4 h-4 text-indigo-600" />
               </button>
             )}
             <button

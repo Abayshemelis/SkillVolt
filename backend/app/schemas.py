@@ -97,8 +97,23 @@ class AIResponseSchema(BaseModel):
 
 class FeedbackRequest(BaseModel):
     message_id: Optional[str] = None
+    category: Literal[
+        "ai_answer",
+        "language_quality",
+        "topic_request",
+        "bug_report",
+        "suggestion",
+    ] = "ai_answer"
     rating: Literal["helpful", "not_helpful"]
     comment: Optional[str] = Field(default=None, max_length=1000)
+
+    @field_validator("comment")
+    @classmethod
+    def clean_comment(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.replace("\x00", "").strip()
+        return cleaned or None
 
 
 class ConversationCreateRequest(BaseModel):
