@@ -2861,7 +2861,8 @@ def test_streaming_chat_and_tts_caching_latency_optimizations(client: TestClient
             )
         assert after_prewarm_events == before_tts_events
 
-        # 8. Gemini uses reasoning_effort='minimal' and retries without it on HTTP 400
+        # 8. Gemini uses reasoning_effort='low', caches 400 unsupported models, and skips redundant retry
+        ai_engine._UNSUPPORTED_REASONING_MODELS.clear()
         seen_reasoning = []
 
         def fake_google_stream(self_client, method, url, **kwargs):
@@ -2888,7 +2889,13 @@ def test_streaming_chat_and_tts_caching_latency_optimizations(client: TestClient
             json={"message": "What is HTTP?", "explanation_language": "en"},
         )
         assert g_res.status_code == 200
-        assert seen_reasoning == ["minimal", None]
+        g_res_2 = client.post(
+            "/api/v1/assistant/chat/stream",
+            headers=learner_a_headers,
+            json={"message": "What is HTTPS?", "explanation_language": "en"},
+        )
+        assert g_res_2.status_code == 200
+        assert seen_reasoning == ["low", None, None]
         g_events = [
             json.loads(line[5:].strip())
             for line in g_res.text.splitlines()
@@ -2897,4 +2904,5 @@ def test_streaming_chat_and_tts_caching_latency_optimizations(client: TestClient
         assert any(ev.get("type") == "done" and ev["response"]["answer"] == "Fast reply." for ev in g_events)
     finally:
         ai_engine._UNAVAILABLE_MODEL_UNTIL.clear()
+        ai_engine._UNSUPPORTED_REASONING_MODELS.clear()
         speech_service._TTS_AUDIO_CACHE.clear()

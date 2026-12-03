@@ -37,10 +37,13 @@ function findBestVoice(languageCode) {
   const locale = targetLocale.toLowerCase();
   const langPrefix = locale.split("-")[0];
 
-  const exact = voices.find((v) => v.lang?.toLowerCase() === locale);
+  const pickMatch = (predicate) =>
+    voices.find((v) => v.localService && predicate(v)) || voices.find(predicate) || null;
+
+  const exact = pickMatch((v) => v.lang?.toLowerCase() === locale);
   if (exact) return exact;
 
-  const prefixMatch = voices.find((v) => {
+  const prefixMatch = pickMatch((v) => {
     const vLang = (v.lang || "").toLowerCase();
     return vLang === langPrefix || vLang.startsWith(`${langPrefix}-`) || vLang.startsWith(`${langPrefix}_`);
   });
@@ -48,7 +51,7 @@ function findBestVoice(languageCode) {
 
   const namePattern = LANGUAGE_VOICE_NAME_PATTERNS[languageCode];
   if (namePattern) {
-    const byName = voices.find((v) => namePattern.test(v.name || ""));
+    const byName = pickMatch((v) => namePattern.test(v.name || ""));
     if (byName) return byName;
   }
 
@@ -66,9 +69,10 @@ function pickRecorderMimeType() {
   return candidates.find((type) => MediaRecorder.isTypeSupported(type)) || "";
 }
 
-function splitSpeechChunks(text, firstMax = 95, nextMax = 480) {
+function splitSpeechChunks(text, firstMax = 135, nextMax = 550, singleShotMax = 380) {
   const normalized = String(text || "").replace(/\s+/g, " ").trim();
   if (!normalized) return [];
+  if (normalized.length <= singleShotMax) return [normalized];
 
   const rawParts = normalized
     .split(/(?<=[.!?።፧\n])\s+/)
@@ -500,22 +504,6 @@ export function useSpeech(languageCode) {
     [languageCode]
   );
 
-  const prewarmSpeech = useCallback(
-    (rawText) => {
-      if (!rawText) return;
-      if (!ETHIOPIAN_LANGUAGES.has(languageCode)) {
-        const nativeVoice = ttsSupported ? findBestVoice(languageCode) : null;
-        if (nativeVoice) return;
-      }
-      const clean = prepareTextForSpeech(rawText, languageCode);
-      if (!clean) return;
-      const chunks = splitSpeechChunks(clean);
-      if (!chunks[0]) return;
-      fetchChunkBlob(chunks[0], { logUsage: false }).catch(() => {});
-    },
-    [fetchChunkBlob, languageCode, ttsSupported]
-  );
-
   const playServerTts = useCallback(
     async (id, text, nativeBrowserFallback = null) => {
       const token = playbackTokenRef.current + 1;
@@ -545,10 +533,9 @@ export function useSpeech(languageCode) {
           return chunkPromises[idx];
         };
 
-        // Start/reuse Chunk 0 and immediately prefetch Chunk 1 & Chunk 2 so playback stays gapless
+        // Fetch ONLY Chunk 0 immediately so Render Free CPU & bandwidth aren't split across concurrent jobs.
+        // Prefetch the next single chunk once Chunk 0 starts playing.
         ensureChunk(0);
-        if (chunks.length > 1) ensureChunk(1);
-        if (chunks.length > 2) ensureChunk(2);
 
         for (let idx = 0; idx < chunks.length; idx += 1) {
           if (playbackTokenRef.current !== token) return;
@@ -556,7 +543,7 @@ export function useSpeech(languageCode) {
           const blob = await ensureChunk(idx);
           if (playbackTokenRef.current !== token) return;
 
-          if (idx + 3 < chunks.length) ensureChunk(idx + 3);
+          if (idx + 1 < chunks.length) ensureChunk(idx + 1);
 
           if (idx === 0) {
             setAudioLoadingId(null);
@@ -612,28 +599,42 @@ export function useSpeech(languageCode) {
   const speakWithBrowserVoice = useCallback(
     (id, text, preferredVoice, allowServerFallback = true) => {
       if (!ttsSupported || !preferredVoice) return false;
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = preferredVoice.lang || LOCALE_MAP[languageCode] || "en-US";
-      utterance.voice = preferredVoice;
-      utterance.rate = languageCode === "en" ? 0.96 : 0.92;
+      const token = playbackTokenRef.current + 1;
+      playbackTokenRef.current = token;
 
-      utterance.onend = () => setSpeakingId(null);
-      utterance.onerror = () => {
-        setSpeakingId(null);
-        if (allowServerFallback) {
-          playServerTts(id, text);
-        } else {
-          setSpeechError("Native browser voice playback failed. Please read the text explanation.");
-        }
-      };
+      const sentenceChunks = splitSpeechChunks(text, 220, 220, 220);
+      if (sentenceChunks.length === 0) return false;
+
       setSpeakingId(id);
       api.trackEvent("TextToSpeechUsed", "text_to_speech", languageCode, {
         provider: "browser",
       });
-      setTimeout(() => {
+
+      const speakNext = (idx) => {
+        if (playbackTokenRef.current !== token) return;
+        if (idx >= sentenceChunks.length) {
+          setSpeakingId(null);
+          return;
+        }
+        const utterance = new SpeechSynthesisUtterance(sentenceChunks[idx]);
+        utterance.lang = preferredVoice.lang || LOCALE_MAP[languageCode] || "en-US";
+        utterance.voice = preferredVoice;
+        utterance.rate = languageCode === "en" ? 0.96 : 0.92;
+        utterance.onend = () => speakNext(idx + 1);
+        utterance.onerror = () => {
+          if (playbackTokenRef.current !== token) return;
+          setSpeakingId(null);
+          if (allowServerFallback) {
+            playServerTts(id, text);
+          } else {
+            setSpeechError("Native browser voice playback failed. Please read the text explanation.");
+          }
+        };
         window.speechSynthesis.resume?.();
         window.speechSynthesis.speak(utterance);
-      }, 40);
+      };
+
+      setTimeout(() => speakNext(0), 20);
       return true;
     },
     [languageCode, playServerTts, ttsSupported]
@@ -685,7 +686,6 @@ export function useSpeech(languageCode) {
     startListening,
     stopListening,
     speak,
-    prewarmSpeech,
     amharicVoiceAvailable,
     voiceNotice,
     voiceExperimental: languageCode === "am",

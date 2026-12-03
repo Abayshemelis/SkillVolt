@@ -169,31 +169,43 @@ export const api = {
     let buffer = "";
     let finalResponse = null;
 
+    const processBlock = (block) => {
+      const line = block
+        .split(/\r?\n/)
+        .find((l) => l.startsWith("data:"));
+      if (!line) return;
+      let evt;
+      try {
+        evt = JSON.parse(line.slice(5).trim());
+      } catch {
+        return;
+      }
+      if (evt.type === "delta" && evt.text) {
+        onDelta?.(evt.text);
+      } else if (evt.type === "done" && evt.response) {
+        finalResponse = evt.response;
+      } else if (evt.type === "error") {
+        throw new Error(evt.detail || "Failed to generate AI response.");
+      }
+    };
+
     while (true) {
       const { value, done } = await reader.read();
-      if (done) break;
+      if (done) {
+        buffer += decoder.decode();
+        break;
+      }
       buffer += decoder.decode(value, { stream: true });
-      const blocks = buffer.split("\n\n");
+      const blocks = buffer.split(/\r?\n\r?\n/);
       buffer = blocks.pop() || "";
-
       for (const block of blocks) {
-        const line = block
-          .split("\n")
-          .find((l) => l.startsWith("data:"));
-        if (!line) continue;
-        let evt;
-        try {
-          evt = JSON.parse(line.slice(5).trim());
-        } catch {
-          continue;
-        }
-        if (evt.type === "delta" && evt.text) {
-          onDelta?.(evt.text);
-        } else if (evt.type === "done" && evt.response) {
-          finalResponse = evt.response;
-        } else if (evt.type === "error") {
-          throw new Error(evt.detail || "Failed to generate AI response.");
-        }
+        if (block.trim()) processBlock(block);
+      }
+    }
+
+    if (buffer.trim()) {
+      for (const block of buffer.split(/\r?\n\r?\n/)) {
+        if (block.trim()) processBlock(block);
       }
     }
 

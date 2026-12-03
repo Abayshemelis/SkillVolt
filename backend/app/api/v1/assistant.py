@@ -1,5 +1,6 @@
 """AI Assistant endpoints: chat, voice, image, feedback (SRS 9.4)."""
 
+import asyncio
 import json
 from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Response, UploadFile, status
@@ -152,6 +153,21 @@ async def submit_chat_question(
     return AIResponseSchema(**_finalize_chat_response(db, current_user, payload, x_session_id, result))
 
 
+def _finalize_stream_chat_response(
+    user_id: str,
+    payload: ChatRequest,
+    x_session_id: Optional[str],
+    result,
+) -> dict:
+    """Persist streamed turn using a dedicated short-lived DB session after LLM finishes."""
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.id == user_id).first()
+        return _finalize_chat_response(db, user, payload, x_session_id, result)
+    finally:
+        db.close()
+
+
 @router.post("/chat/stream", dependencies=[Depends(enforce_rate_limit)])
 async def submit_chat_question_stream(
     payload: ChatRequest,
@@ -161,6 +177,7 @@ async def submit_chat_question_stream(
 ):
     """Stream AI explanation text live via SSE and persist the finalized turn."""
     req = _prepare_chat_request(db, current_user, payload)
+    user_id = current_user.id
 
     async def event_stream():
         try:
@@ -168,8 +185,12 @@ async def submit_chat_question_stream(
                 if item.get("type") == "delta":
                     yield f"data: {json.dumps({'type': 'delta', 'text': item['text']}, ensure_ascii=False)}\n\n"
                 elif item.get("type") == "response":
-                    validated = _finalize_chat_response(
-                        db, current_user, payload, x_session_id, item["response"]
+                    validated = await asyncio.to_thread(
+                        _finalize_stream_chat_response,
+                        user_id,
+                        payload,
+                        x_session_id,
+                        item["response"],
                     )
                     yield f"data: {json.dumps({'type': 'done', 'response': validated}, ensure_ascii=False)}\n\n"
         except Exception as exc:

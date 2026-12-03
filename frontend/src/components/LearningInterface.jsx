@@ -111,7 +111,6 @@ export default function LearningInterface({
     startListening,
     stopListening,
     speak,
-    prewarmSpeech,
     voiceNotice,
     voiceExperimental,
     useServerAsr,
@@ -208,7 +207,6 @@ export default function LearningInterface({
         aiMessage,
       ];
     });
-    prewarmSpeech(buildSpeakableText(aiMessage));
   };
 
   const sendVoiceAudio = async (audioBlob) => {
@@ -380,7 +378,6 @@ export default function LearningInterface({
         }
         return [...prev, aiMessage];
       });
-      prewarmSpeech(buildSpeakableText(aiMessage));
     } catch (err) {
       if (hasStreamed) {
         setMessages((prev) => prev.filter((m) => m.id !== streamMsgId));

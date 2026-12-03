@@ -35,6 +35,7 @@ _DANGEROUS_PATTERNS = (
 
 _LOOP_ASYNC_CLIENTS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 _UNAVAILABLE_MODEL_UNTIL: Dict[tuple[str, str], float] = {}
+_UNSUPPORTED_REASONING_MODELS: set[tuple[str, str]] = set()
 _MODEL_COOLDOWN_SECONDS = 120.0
 
 
@@ -452,9 +453,10 @@ class OpenAICompatibleProvider(AIProvider):
         if (
             include_reasoning_effort
             and "generativelanguage.googleapis.com" in self.base_url
-            and model_name.startswith(("gemini-2.5", "gemini-3"))
+            and model_name.startswith("gemini-3.")
+            and (self.base_url, model_name) not in _UNSUPPORTED_REASONING_MODELS
         ):
-            payload["reasoning_effort"] = "minimal"
+            payload["reasoning_effort"] = "low"
         return payload
 
     def _record_retryable_status(self, model_name: str, response: httpx.Response) -> httpx.HTTPStatusError:
@@ -481,6 +483,7 @@ class OpenAICompatibleProvider(AIProvider):
                     json=payload,
                 )
                 if response.status_code == 400 and "reasoning_effort" in payload:
+                    _UNSUPPORTED_REASONING_MODELS.add((self.base_url, model_name))
                     payload = self._build_payload(
                         model_name,
                         messages,
@@ -493,7 +496,7 @@ class OpenAICompatibleProvider(AIProvider):
                         headers=headers,
                         json=payload,
                     )
-            except httpx.TimeoutException as exc:
+            except (httpx.TimeoutException, httpx.TransportError) as exc:
                 last_error = exc
                 continue
 
@@ -517,6 +520,8 @@ class OpenAICompatibleProvider(AIProvider):
 
         for model_name in models_to_try:
             for include_reasoning in (True, False):
+                if not include_reasoning and (self.base_url, model_name) not in _UNSUPPORTED_REASONING_MODELS:
+                    break
                 payload = self._build_payload(
                     model_name,
                     messages,
@@ -536,6 +541,7 @@ class OpenAICompatibleProvider(AIProvider):
                         json=payload,
                     ) as response:
                         if response.status_code == 400 and "reasoning_effort" in payload:
+                            _UNSUPPORTED_REASONING_MODELS.add((self.base_url, model_name))
                             retry_without_reasoning = True
                         elif response.status_code in {404, 429, 502, 503}:
                             last_error = self._record_retryable_status(model_name, response)
@@ -578,7 +584,7 @@ class OpenAICompatibleProvider(AIProvider):
                         "response": _parse_llm_json(full_raw, req, provider_mode="external_llm"),
                     }
                     return
-                except httpx.TimeoutException as exc:
+                except (httpx.TimeoutException, httpx.TransportError) as exc:
                     last_error = exc
                     if accumulated:
                         raise

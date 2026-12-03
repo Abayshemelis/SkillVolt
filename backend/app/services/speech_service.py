@@ -628,7 +628,7 @@ def _get_speech_async_client(timeout: float = 20.0) -> httpx.AsyncClient:
     if client is None or client.is_closed:
         client = httpx.AsyncClient(
             limits=httpx.Limits(max_keepalive_connections=16, max_connections=32),
-            timeout=httpx.Timeout(timeout_key, connect=4.5),
+            timeout=httpx.Timeout(timeout_key, connect=3.5),
         )
         bucket[timeout_key] = client
     return client
@@ -812,7 +812,7 @@ async def _synthesize_with_addis_tts(
         return audio
 
     try:
-        client = _get_speech_async_client(20.0)
+        client = _get_speech_async_client(8.5)
         last_exc: Optional[Exception] = None
         tried_discovery = False
         idx = 0
