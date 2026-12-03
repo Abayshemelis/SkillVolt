@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.v1.deps import get_current_user
 from app.core.config import get_settings
 from app.core.security import enforce_rate_limit, validate_image_bytes
-from app.db.database import get_db
+from app.db.database import SessionLocal, get_db
 from app.db.models import Conversation, FeedbackRecord, Message, User
 from app.schemas import AIResponseSchema, ChatRequest, FeedbackRequest, TTSRequest
 from app.services.ai_engine import TeachingRequest, teaching_engine
@@ -487,22 +487,43 @@ def list_my_feedback(
     return {"feedback": items}
 
 
+def _record_tts_event_bg(
+    user_id: Optional[str],
+    session_id: Optional[str],
+    language_code: str,
+) -> None:
+    """Persist TTS analytics after audio bytes are already sent to the learner."""
+    db = SessionLocal()
+    try:
+        record_event(
+            db,
+            event_type="TextToSpeechUsed",
+            feature_name="text_to_speech",
+            user_id=user_id,
+            session_id=session_id,
+            language_code=language_code,
+            metadata={"provider": "server_tts"},
+        )
+    except Exception:
+        pass
+    finally:
+        db.close()
+
+
 @router.post("/tts", dependencies=[Depends(enforce_rate_limit)])
 async def text_to_speech(
     payload: TTSRequest,
+    background_tasks: BackgroundTasks,
     x_session_id: Optional[str] = Header(default=None, alias="X-Session-Id"),
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
 ):
     audio_bytes, media_type = await synthesize_speech(payload.text, payload.language)
-    record_event(
-        db,
-        event_type="TextToSpeechUsed",
-        feature_name="text_to_speech",
-        user_id=current_user.id if current_user else None,
-        session_id=x_session_id,
-        language_code=payload.language,
-        metadata={"provider": "server_tts"},
-    )
+    if payload.log_usage:
+        background_tasks.add_task(
+            _record_tts_event_bg,
+            current_user.id if current_user else None,
+            x_session_id,
+            payload.language,
+        )
     return Response(content=audio_bytes, media_type=media_type)
 

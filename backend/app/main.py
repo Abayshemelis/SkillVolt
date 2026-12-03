@@ -10,6 +10,8 @@ from fastapi import FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.v1 import (
     admin,
@@ -235,6 +237,48 @@ def _resolve_canonical_origin(request: Request, settings: Settings) -> str:
     return configured or "http://localhost:5173"
 
 
+def _install_security_and_seo_middleware(app: FastAPI) -> None:
+    """Attach a zero-buffering pure ASGI middleware for security and SEO headers."""
+
+    class _SecurityAndSeoHeadersMiddleware:
+        def __init__(self, asgi_app: ASGIApp) -> None:
+            self.asgi_app = asgi_app
+
+        async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+            if scope["type"] != "http":
+                await self.asgi_app(scope, receive, send)
+                return
+
+            norm_path = (scope.get("path") or "/").rstrip("/") or "/"
+            is_api_or_ops = (
+                norm_path == "/api"
+                or norm_path.startswith("/api/")
+                or norm_path in {"/health", "/docs", "/redoc", "/openapi.json"}
+            )
+            is_static_asset = norm_path.startswith("/assets/") or norm_path in _PUBLIC_STATIC_ASSETS
+
+            async def send_with_headers(message: Message) -> None:
+                if message["type"] == "http.response.start":
+                    headers = MutableHeaders(scope=message)
+                    headers.setdefault("X-Content-Type-Options", "nosniff")
+                    headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+                    headers.setdefault("X-Frame-Options", "DENY")
+                    headers.setdefault(
+                        "Permissions-Policy",
+                        "microphone=(self), camera=(), geolocation=(), payment=()",
+                    )
+                    if is_api_or_ops or (
+                        norm_path not in _PUBLIC_CRAWLABLE_PATHS and not is_static_asset
+                    ):
+                        headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
+                        headers.setdefault("Cache-Control", "no-store, private")
+                await send(message)
+
+            await self.asgi_app(scope, receive, send_with_headers)
+
+    app.add_middleware(_SecurityAndSeoHeadersMiddleware)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     settings = get_settings()
@@ -280,32 +324,7 @@ def create_app() -> FastAPI:
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type", "Authorization", "X-CSRF-Token", "X-Session-Id"],
     )
-
-    @app.middleware("http")
-    async def security_and_seo_headers(request: Request, call_next):
-        response = await call_next(request)
-        response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-        response.headers.setdefault("X-Frame-Options", "DENY")
-        response.headers.setdefault(
-            "Permissions-Policy",
-            "microphone=(self), camera=(), geolocation=(), payment=()",
-        )
-
-        norm_path = request.url.path.rstrip("/") or "/"
-        is_api_or_ops = (
-            norm_path == "/api"
-            or norm_path.startswith("/api/")
-            or norm_path in {"/health", "/docs", "/redoc", "/openapi.json"}
-        )
-        is_static_asset = norm_path.startswith("/assets/") or norm_path in _PUBLIC_STATIC_ASSETS
-        if is_api_or_ops:
-            response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
-            response.headers.setdefault("Cache-Control", "no-store, private")
-        elif norm_path not in _PUBLIC_CRAWLABLE_PATHS and not is_static_asset:
-            response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
-            response.headers.setdefault("Cache-Control", "no-store, private")
-        return response
+    _install_security_and_seo_middleware(app)
 
     prefix = settings.api_v1_prefix
     app.include_router(auth.router, prefix=prefix)

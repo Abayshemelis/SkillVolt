@@ -111,6 +111,7 @@ export default function LearningInterface({
     startListening,
     stopListening,
     speak,
+    prewarmSpeech,
     voiceNotice,
     voiceExperimental,
     useServerAsr,
@@ -162,6 +163,16 @@ export default function LearningInterface({
     }
   }, [transcript]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const buildSpeakableText = (msg) => {
+    if (!msg) return "";
+    const parts = [msg.content];
+    if (msg.analogy) parts.push(msg.analogy);
+    if (msg.examples?.length) parts.push(...msg.examples);
+    if (msg.steps?.length) parts.push(...msg.steps);
+    if (msg.warnings?.length) parts.push(...msg.warnings);
+    return parts.filter(Boolean).join("\n");
+  };
+
   const applyAssistantResponse = (res, userContent, inputType = "text") => {
     if (res.conversation_id) {
       setConversationId(res.conversation_id);
@@ -197,6 +208,7 @@ export default function LearningInterface({
         aiMessage,
       ];
     });
+    prewarmSpeech(buildSpeakableText(aiMessage));
   };
 
   const sendVoiceAudio = async (audioBlob) => {
@@ -368,6 +380,7 @@ export default function LearningInterface({
         }
         return [...prev, aiMessage];
       });
+      prewarmSpeech(buildSpeakableText(aiMessage));
     } catch (err) {
       if (hasStreamed) {
         setMessages((prev) => prev.filter((m) => m.id !== streamMsgId));
@@ -1156,14 +1169,7 @@ export default function LearningInterface({
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => {
-                          const parts = [msg.content];
-                          if (msg.analogy) parts.push(msg.analogy);
-                          if (msg.examples?.length) parts.push(...msg.examples);
-                          if (msg.steps?.length) parts.push(...msg.steps);
-                          if (msg.warnings?.length) parts.push(...msg.warnings);
-                          speak(msg.id, parts.join("\n"));
-                        }}
+                        onClick={() => speak(msg.id, buildSpeakableText(msg))}
                         className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
                       >
                         {speakingId === msg.id ? (

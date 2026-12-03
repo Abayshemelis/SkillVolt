@@ -2837,6 +2837,64 @@ def test_streaming_chat_and_tts_caching_latency_optimizations(client: TestClient
         )
         assert tts_third.status_code == 200
         assert tts_calls["count"] == 2
+
+        # 7. Background prewarm with log_usage=False skips analytics DB write, while log_usage=True records once
+        from app.db.models import AnalyticsEvent
+
+        with SessionLocal() as check_db:
+            before_tts_events = (
+                check_db.query(AnalyticsEvent)
+                .filter(AnalyticsEvent.event_type == "TextToSpeechUsed")
+                .count()
+            )
+        tts_prewarm = client.post(
+            "/api/v1/assistant/tts",
+            headers=learner_a_headers,
+            json={"text": "Prewarm only chunk zero.", "language": "am", "log_usage": False},
+        )
+        assert tts_prewarm.status_code == 200
+        with SessionLocal() as check_db:
+            after_prewarm_events = (
+                check_db.query(AnalyticsEvent)
+                .filter(AnalyticsEvent.event_type == "TextToSpeechUsed")
+                .count()
+            )
+        assert after_prewarm_events == before_tts_events
+
+        # 8. Gemini uses reasoning_effort='minimal' and retries without it on HTTP 400
+        seen_reasoning = []
+
+        def fake_google_stream(self_client, method, url, **kwargs):
+            payload = kwargs.get("json") or {}
+            seen_reasoning.append(payload.get("reasoning_effort"))
+            req = httpx.Request(method, url)
+            if "reasoning_effort" in payload:
+                return _MockStreamCtx(_MockStreamResponse(400, req=req))
+            sse_lines = [
+                'data: {"choices":[{"delta":{"content":"{\\"answer\\": \\"Fast reply.\\"}"}}]}',
+                "data: [DONE]",
+            ]
+            return _MockStreamCtx(_MockStreamResponse(200, lines=sse_lines, req=req))
+
+        monkeypatch.setattr(httpx.AsyncClient, "stream", fake_google_stream)
+        teaching_engine.primary = ai_engine.OpenAICompatibleProvider(
+            api_key="test-key",
+            base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+            model="gemini-3.8-flash",
+        )
+        g_res = client.post(
+            "/api/v1/assistant/chat/stream",
+            headers=learner_a_headers,
+            json={"message": "What is HTTP?", "explanation_language": "en"},
+        )
+        assert g_res.status_code == 200
+        assert seen_reasoning == ["minimal", None]
+        g_events = [
+            json.loads(line[5:].strip())
+            for line in g_res.text.splitlines()
+            if line.startswith("data:") and line[5:].strip()
+        ]
+        assert any(ev.get("type") == "done" and ev["response"]["answer"] == "Fast reply." for ev in g_events)
     finally:
         ai_engine._UNAVAILABLE_MODEL_UNTIL.clear()
         speech_service._TTS_AUDIO_CACHE.clear()

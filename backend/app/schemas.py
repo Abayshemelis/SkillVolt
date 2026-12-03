@@ -132,6 +132,7 @@ class QuizAttemptRequest(BaseModel):
 class TTSRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=4000)
     language: str = Field(default="en", max_length=20)
+    log_usage: bool = Field(default=True)
 
 
 

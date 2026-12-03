@@ -66,7 +66,7 @@ function pickRecorderMimeType() {
   return candidates.find((type) => MediaRecorder.isTypeSupported(type)) || "";
 }
 
-function splitSpeechChunks(text, firstMax = 160, nextMax = 300) {
+function splitSpeechChunks(text, firstMax = 95, nextMax = 480) {
   const normalized = String(text || "").replace(/\s+/g, " ").trim();
   if (!normalized) return [];
 
@@ -81,16 +81,26 @@ function splitSpeechChunks(text, firstMax = 160, nextMax = 300) {
   const currentLimit = () => (chunks.length === 0 ? firstMax : nextMax);
 
   const pushLongUnit = (unit) => {
-    const words = unit.split(" ");
+    const subParts =
+      chunks.length === 0 && unit.length > firstMax
+        ? unit
+            .split(/(?<=[,;፣፤:])\s+/)
+            .map((p) => p.trim())
+            .filter(Boolean)
+        : [unit];
+    const tokens =
+      subParts.length > 1 && subParts.every((p) => p.length <= firstMax)
+        ? subParts
+        : unit.split(" ");
     let buf = "";
-    for (const word of words) {
+    for (const part of tokens) {
       const limit = currentLimit();
-      const next = buf ? `${buf} ${word}` : word;
+      const next = buf ? `${buf} ${part}` : part;
       if (next.length <= limit) {
         buf = next;
       } else {
         if (buf) chunks.push(buf);
-        buf = word;
+        buf = part;
       }
     }
     if (buf) current = buf;
@@ -140,6 +150,7 @@ export function useSpeech(languageCode) {
   const playbackTokenRef = useRef(0);
   const ttsAbortRef = useRef(null);
   const ttsCacheRef = useRef(new Map());
+  const ttsInFlightRef = useRef(new Map());
 
   const SpeechRecognitionAPI =
     typeof window !== "undefined"
@@ -438,6 +449,73 @@ export function useSpeech(languageCode) {
     setSpeakingId(null);
   }, [ttsSupported]);
 
+  const fetchChunkBlob = useCallback(
+    (chunkText, { signal = null, logUsage = false } = {}) => {
+      const cacheKey = `${languageCode}:${chunkText}`;
+      const cached = ttsCacheRef.current.get(cacheKey);
+      if (cached) return Promise.resolve(cached);
+
+      const inFlight = ttsInFlightRef.current.get(cacheKey);
+      if (inFlight) return inFlight;
+
+      const headers = { "Content-Type": "application/json" };
+      const csrf = getCsrfToken();
+      const sessionId = getOrCreateSessionId();
+      if (csrf) headers["X-CSRF-Token"] = csrf;
+      if (sessionId) headers["X-Session-Id"] = sessionId;
+
+      const promise = (async () => {
+        const res = await fetch("/api/v1/assistant/tts", {
+          method: "POST",
+          headers,
+          credentials: "include",
+          signal,
+          body: JSON.stringify({
+            text: chunkText,
+            language: languageCode,
+            log_usage: Boolean(logUsage),
+          }),
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || `TTS HTTP ${res.status}`);
+        }
+        const blob = await res.blob();
+        const cache = ttsCacheRef.current;
+        cache.set(cacheKey, blob);
+        if (cache.size > 40) {
+          const oldestKey = cache.keys().next().value;
+          if (oldestKey !== undefined) cache.delete(oldestKey);
+        }
+        return blob;
+      })().finally(() => {
+        if (ttsInFlightRef.current.get(cacheKey) === promise) {
+          ttsInFlightRef.current.delete(cacheKey);
+        }
+      });
+
+      ttsInFlightRef.current.set(cacheKey, promise);
+      return promise;
+    },
+    [languageCode]
+  );
+
+  const prewarmSpeech = useCallback(
+    (rawText) => {
+      if (!rawText) return;
+      if (!ETHIOPIAN_LANGUAGES.has(languageCode)) {
+        const nativeVoice = ttsSupported ? findBestVoice(languageCode) : null;
+        if (nativeVoice) return;
+      }
+      const clean = prepareTextForSpeech(rawText, languageCode);
+      if (!clean) return;
+      const chunks = splitSpeechChunks(clean);
+      if (!chunks[0]) return;
+      fetchChunkBlob(chunks[0], { logUsage: false }).catch(() => {});
+    },
+    [fetchChunkBlob, languageCode, ttsSupported]
+  );
+
   const playServerTts = useCallback(
     async (id, text, nativeBrowserFallback = null) => {
       const token = playbackTokenRef.current + 1;
@@ -455,50 +533,22 @@ export function useSpeech(languageCode) {
           return;
         }
 
-        const headers = { "Content-Type": "application/json" };
-        const csrf = getCsrfToken();
-        const sessionId = getOrCreateSessionId();
-        if (csrf) headers["X-CSRF-Token"] = csrf;
-        if (sessionId) headers["X-Session-Id"] = sessionId;
-
-        const fetchChunkBlob = async (chunkText) => {
-          const cacheKey = `${languageCode}:${chunkText}`;
-          const cached = ttsCacheRef.current.get(cacheKey);
-          if (cached) return cached;
-
-          const res = await fetch("/api/v1/assistant/tts", {
-            method: "POST",
-            headers,
-            credentials: "include",
-            signal: controller.signal,
-            body: JSON.stringify({ text: chunkText, language: languageCode }),
-          });
-          if (!res.ok) {
-            const errData = await res.json().catch(() => ({}));
-            throw new Error(errData.detail || `TTS HTTP ${res.status}`);
-          }
-          const blob = await res.blob();
-          const cache = ttsCacheRef.current;
-          cache.set(cacheKey, blob);
-          if (cache.size > 40) {
-            const oldestKey = cache.keys().next().value;
-            if (oldestKey !== undefined) cache.delete(oldestKey);
-          }
-          return blob;
-        };
-
         const chunkPromises = new Array(chunks.length);
         const ensureChunk = (idx) => {
           if (idx >= chunks.length) return null;
           if (!chunkPromises[idx]) {
-            chunkPromises[idx] = fetchChunkBlob(chunks[idx]);
+            chunkPromises[idx] = fetchChunkBlob(chunks[idx], {
+              signal: controller.signal,
+              logUsage: idx === 0,
+            });
           }
           return chunkPromises[idx];
         };
 
-        // Start Chunk 0 immediately and prefetch Chunk 1 in parallel so audio continues smoothly
+        // Start/reuse Chunk 0 and immediately prefetch Chunk 1 & Chunk 2 so playback stays gapless
         ensureChunk(0);
         if (chunks.length > 1) ensureChunk(1);
+        if (chunks.length > 2) ensureChunk(2);
 
         for (let idx = 0; idx < chunks.length; idx += 1) {
           if (playbackTokenRef.current !== token) return;
@@ -506,8 +556,7 @@ export function useSpeech(languageCode) {
           const blob = await ensureChunk(idx);
           if (playbackTokenRef.current !== token) return;
 
-          // Prefetch two chunks ahead while the current chunk is playing
-          if (idx + 2 < chunks.length) ensureChunk(idx + 2);
+          if (idx + 3 < chunks.length) ensureChunk(idx + 3);
 
           if (idx === 0) {
             setAudioLoadingId(null);
@@ -557,7 +606,7 @@ export function useSpeech(languageCode) {
         );
       }
     },
-    [languageCode, stopAudio]
+    [fetchChunkBlob, languageCode, stopAudio]
   );
 
   const speakWithBrowserVoice = useCallback(
@@ -636,6 +685,7 @@ export function useSpeech(languageCode) {
     startListening,
     stopListening,
     speak,
+    prewarmSpeech,
     amharicVoiceAvailable,
     voiceNotice,
     voiceExperimental: languageCode === "am",
