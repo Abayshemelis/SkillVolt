@@ -16,6 +16,7 @@ export default function TopicsAndQuizzes({
   onBackHome,
   onAskTopicQuestion,
   onOpenFeedback,
+  onOpenAdminSection = null,
   onNavigate,
   user = null,
   contactInfo = null,
@@ -64,6 +65,7 @@ export default function TopicsAndQuizzes({
           })
         }
         onStartLearning={() => onAskTopicQuestion?.("", language)}
+        onOpenAdminSection={onOpenAdminSection}
         user={user}
         theme={theme}
         onToggleTheme={onToggleTheme}
@@ -246,6 +248,8 @@ export default function TopicsAndQuizzes({
         }
         onStartLearning={() => onAskTopicQuestion?.("", language)}
         onOpenFeedback={onOpenFeedback}
+        onOpenAdminSection={onOpenAdminSection}
+        user={user}
         contactInfo={contactInfo}
       />
     </div>

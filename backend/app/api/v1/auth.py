@@ -302,7 +302,9 @@ async def google_login_callback(
         commit=False,
     )
 
-    redirect_target = resolve_frontend_redirect_target(request, settings, safe_next)
+    # Send configured admins directly to /admin unless they targeted a specific tool like /learn or /topics
+    target_next = "/admin" if (user.role == "admin" and safe_next in {"/dashboard", "/"}) else safe_next
+    redirect_target = resolve_frontend_redirect_target(request, settings, target_next)
     response = RedirectResponse(url=redirect_target, status_code=status.HTTP_302_FOUND)
     _clear_oauth_tx_cookie(response, request, settings)
     issue_user_session(

@@ -10,6 +10,7 @@ MIGRATION_001_GOOGLE_AUTH = "001_google_auth_users_and_sessions"
 MIGRATION_002_FEEDBACK_USER_AND_STATUS = "002_feedback_user_and_status"
 MIGRATION_003_FEEDBACK_CATEGORY = "003_feedback_category"
 MIGRATION_004_FEEDBACK_ADMIN_REPLY = "004_feedback_admin_reply"
+MIGRATION_005_CONTACT_ADMIN_REPLY = "005_contact_admin_reply"
 
 
 def _migration_applied(engine: Engine, version: str) -> bool:
@@ -209,6 +210,21 @@ def _migrate_feedback_admin_reply(engine: Engine) -> None:
             conn.execute(text(f"ALTER TABLE feedback_records ADD COLUMN replied_at {col_type}"))
 
 
+def _migrate_contact_admin_reply(engine: Engine) -> None:
+    """Add nullable admin_reply and replied_at columns to contact_messages."""
+    inspector = inspect(engine)
+    if "contact_messages" not in inspector.get_table_names():
+        return
+    cols = {c["name"] for c in inspector.get_columns("contact_messages")}
+    dialect = engine.dialect.name
+    with engine.begin() as conn:
+        if "admin_reply" not in cols:
+            conn.execute(text("ALTER TABLE contact_messages ADD COLUMN admin_reply TEXT"))
+        if "replied_at" not in cols:
+            col_type = "TIMESTAMPTZ" if dialect == "postgresql" else "DATETIME"
+            conn.execute(text(f"ALTER TABLE contact_messages ADD COLUMN replied_at {col_type}"))
+
+
 def run_migrations(engine: Engine) -> None:
     """Apply pending schema migrations idempotently without dropping existing learning records."""
     from app.db import models  # noqa: F401
@@ -237,4 +253,8 @@ def run_migrations(engine: Engine) -> None:
     if not _migration_applied(engine, MIGRATION_004_FEEDBACK_ADMIN_REPLY):
         _migrate_feedback_admin_reply(engine)
         _record_migration(engine, MIGRATION_004_FEEDBACK_ADMIN_REPLY)
+
+    if not _migration_applied(engine, MIGRATION_005_CONTACT_ADMIN_REPLY):
+        _migrate_contact_admin_reply(engine)
+        _record_migration(engine, MIGRATION_005_CONTACT_ADMIN_REPLY)
 

@@ -6,10 +6,15 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
-from app.api.v1.deps import _resolve_session_and_user, bearer_scheme, require_admin
+from app.api.v1.deps import (
+    _resolve_session_and_user,
+    bearer_scheme,
+    get_current_user,
+    require_admin,
+)
 from app.core.config import get_settings
 from app.core.security import rate_limiter
 from app.db.database import get_db
@@ -143,6 +148,43 @@ def submit_contact_message(
 
 class ContactStatusUpdateRequest(BaseModel):
     status: Literal["new", "read", "resolved"]
+    admin_reply: Optional[str] = Field(default=None, max_length=2000)
+
+    @field_validator("admin_reply")
+    @classmethod
+    def clean_admin_reply(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return value.replace("\x00", "").strip() or None
+
+
+@router.get("/contact/my-messages")
+def list_my_contact_messages(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return Contact Us inquiries submitted by the authenticated learner, including team replies."""
+    rows = (
+        db.query(ContactMessage)
+        .filter(ContactMessage.user_id == current_user.id)
+        .order_by(ContactMessage.created_at.desc())
+        .limit(50)
+        .all()
+    )
+    return {
+        "messages": [
+            {
+                "id": r.id,
+                "subject": r.subject,
+                "message": r.message,
+                "status": r.status,
+                "admin_reply": r.admin_reply,
+                "replied_at": r.replied_at.isoformat() if r.replied_at else None,
+                "created_at": r.created_at.isoformat(),
+            }
+            for r in rows
+        ]
+    }
 
 
 @router.get("/admin/contact-messages")
@@ -189,6 +231,8 @@ def list_contact_messages(
                 "subject": r.subject,
                 "message": r.message,
                 "status": r.status,
+                "admin_reply": r.admin_reply,
+                "replied_at": r.replied_at.isoformat() if r.replied_at else None,
                 "created_at": r.created_at.isoformat(),
                 "account": (
                     {
@@ -221,9 +265,14 @@ def update_contact_message_status(
             detail="Contact message not found.",
         )
     record.status = payload.status
+    if payload.admin_reply is not None:
+        record.admin_reply = payload.admin_reply
+        record.replied_at = datetime.now(timezone.utc)
     db.commit()
     return {
         "id": record.id,
         "status": record.status,
+        "admin_reply": record.admin_reply,
+        "replied_at": record.replied_at.isoformat() if record.replied_at else None,
     }
 

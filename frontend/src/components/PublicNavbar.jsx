@@ -33,6 +33,7 @@ export default function PublicNavbar({
   languages = [],
   onNavigate,
   onStartLearning,
+  onOpenAdminSection = null,
   user = null,
   theme = "light",
   onToggleTheme,
@@ -41,6 +42,7 @@ export default function PublicNavbar({
   const t = getTranslations(language);
   const isAm = language === "am";
   const isDark = theme === "dark";
+  const isAdmin = user?.role === "admin";
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const activeLanguages =
@@ -105,13 +107,26 @@ export default function PublicNavbar({
       icon: BookOpen,
       iconTone: isDark ? "bg-indigo-500/20 text-indigo-300" : "bg-indigo-50 text-indigo-600",
     },
-    {
-      id: "contact",
-      href: "/contact",
-      label: isAm ? "ያግኙን" : "Contact Us",
-      icon: Mail,
-      iconTone: isDark ? "bg-indigo-500/20 text-indigo-300" : "bg-indigo-50 text-indigo-600",
-    },
+    ...(isAdmin
+      ? [
+          {
+            id: "admin-inbox",
+            href: null,
+            adminSection: "inbox",
+            label: isAm ? "የእውቂያ ሳጥን" : "Contact Inbox",
+            icon: Mail,
+            iconTone: isDark ? "bg-indigo-500/20 text-indigo-300" : "bg-indigo-50 text-indigo-600",
+          },
+        ]
+      : [
+          {
+            id: "contact",
+            href: "/contact",
+            label: isAm ? "ያግኙን" : "Contact Us",
+            icon: Mail,
+            iconTone: isDark ? "bg-indigo-500/20 text-indigo-300" : "bg-indigo-50 text-indigo-600",
+          },
+        ]),
   ];
 
   const workspaceLinks = [
@@ -203,7 +218,14 @@ export default function PublicNavbar({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => handleNav(item.id)}
+                  onClick={() => {
+                    if (item.adminSection && onOpenAdminSection) {
+                      setMobileMenuOpen(false);
+                      onOpenAdminSection(item.adminSection);
+                    } else {
+                      handleNav(item.adminSection ? "admin" : item.id);
+                    }
+                  }}
                   className={navItemClass(activeView === item.id)}
                 >
                   <span>{item.label}</span>
@@ -269,17 +291,19 @@ export default function PublicNavbar({
             {user?.role === "admin" && (
               <button
                 type="button"
-                onClick={() => handleNav("admin")}
-                title="Admin"
-                aria-label="Admin"
-                className={`hidden md:inline-flex items-center gap-1.5 text-sm font-medium px-2.5 py-1.5 rounded-lg transition whitespace-nowrap shrink-0 ${
+                onClick={() =>
+                  onOpenAdminSection ? onOpenAdminSection("analytics") : handleNav("admin")
+                }
+                title="Admin Console"
+                aria-label="Admin Console"
+                className={`hidden md:inline-flex items-center gap-1.5 text-sm font-semibold px-2.5 py-1.5 rounded-lg border transition whitespace-nowrap shrink-0 ${
                   isDark
-                    ? "text-zinc-200 hover:text-white hover:bg-white/10"
-                    : "text-slate-700 hover:text-indigo-600 hover:bg-slate-100"
+                    ? "bg-indigo-500/20 border-indigo-400/30 text-indigo-200 hover:bg-indigo-500/30"
+                    : "bg-indigo-50 border-indigo-200 text-indigo-700 hover:bg-indigo-100"
                 }`}
               >
                 <Shield className="w-4 h-4" />
-                <span className="hidden xl:inline">Admin</span>
+                <span className="hidden xl:inline">{isAm ? "አስተዳደር" : "Admin Console"}</span>
               </button>
             )}
 

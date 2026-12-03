@@ -9,9 +9,11 @@ import {
   Compass,
   Loader2,
   LogOut,
+  Mail,
   Menu,
   MessageSquare,
   RefreshCw,
+  Shield,
   X,
   Zap,
 } from "lucide-react";
@@ -53,20 +55,50 @@ function formatLearnerName(email = "") {
     .join(" ");
 }
 
+function TeamReplyBox({ reply, repliedAt, isAm, isDark }) {
+  if (!reply) return null;
+  return (
+    <div
+      className={`rounded-xl border p-3 space-y-1 ${
+        isDark ? "border-indigo-500/30 bg-indigo-500/10" : "border-indigo-200 bg-indigo-50/70"
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2 text-xs font-semibold text-indigo-700">
+        <span className="inline-flex items-center gap-1.5">
+          <MessageSquare className="w-3.5 h-3.5" />
+          <span>{isAm ? "የSkillVolt ቡድን መልስ" : "SkillVolt Team Reply"}</span>
+        </span>
+        {repliedAt && (
+          <span className="font-normal text-indigo-600/80">
+            {formatFriendlyDate(repliedAt)}
+          </span>
+        )}
+      </div>
+      <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-wrap break-words">
+        {reply}
+      </p>
+    </div>
+  );
+}
+
 export default function Dashboard({
   language,
   onBackHome,
   onOpenLearn,
   onOpenTopics,
+  onOpenAdmin = null,
   onResumeConversation,
   onLogout,
+  user = null,
   theme = "light",
   onToggleTheme,
 }) {
   const isAm = language === "am";
   const isDark = theme === "dark";
+  const isAdmin = (user?.role || data?.user?.role) === "admin";
   const [data, setData] = useState(null);
   const [myFeedback, setMyFeedback] = useState([]);
+  const [myContactMessages, setMyContactMessages] = useState([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [markingId, setMarkingId] = useState(null);
@@ -78,10 +110,12 @@ export default function Dashboard({
     return Promise.all([
       api.getDashboard(),
       api.getMyFeedback().catch(() => ({ feedback: [] })),
+      api.getMyContactMessages().catch(() => ({ messages: [] })),
     ])
-      .then(([dashData, fbRes]) => {
+      .then(([dashData, fbRes, contactRes]) => {
         setData(dashData);
         setMyFeedback(fbRes?.feedback || []);
+        setMyContactMessages(contactRes?.messages || []);
       })
       .catch((err) => setError(err.message || "Could not load your learning progress."))
       .finally(() => setLoading(false));
@@ -168,6 +202,16 @@ export default function Dashboard({
               <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
             </button>
             {onToggleTheme && <ThemeToggle theme={theme} onToggle={onToggleTheme} />}
+            {isAdmin && onOpenAdmin && (
+              <button
+                type="button"
+                onClick={onOpenAdmin}
+                className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-xs sm:text-sm font-semibold text-indigo-700 transition"
+              >
+                <Shield className="w-4 h-4 text-indigo-600" />
+                <span>{isAm ? "የአስተዳዳሪ ማዕከል" : "Admin Console"}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenTopics}
@@ -350,6 +394,33 @@ export default function Dashboard({
                 <ChevronRight className="w-4 h-4 opacity-50 shrink-0" />
               </button>
 
+              {isAdmin && onOpenAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenAdmin();
+                  }}
+                  className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl border text-sm font-medium transition text-left ${
+                    isDark
+                      ? "bg-indigo-500/15 border-indigo-500/30 text-indigo-200 hover:bg-indigo-500/25"
+                      : "bg-indigo-50 border-indigo-200 text-indigo-800 hover:bg-indigo-100"
+                  }`}
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        isDark ? "bg-indigo-500/25 text-indigo-200" : "bg-indigo-600 text-white"
+                      }`}
+                    >
+                      <Shield className="w-4 h-4" />
+                    </span>
+                    <span className="truncate">{isAm ? "የአስተዳዳሪ ማዕከል" : "Admin Console"}</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 opacity-50 shrink-0" />
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
@@ -458,6 +529,27 @@ export default function Dashboard({
               {error && (
                 <div className="px-5 sm:px-7 py-3 bg-rose-50 text-rose-800 text-xs sm:text-sm">
                   {error}
+                </div>
+              )}
+
+              {isAdmin && onOpenAdmin && (
+                <div className="px-5 sm:px-7 py-3.5 bg-indigo-50/70 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 text-xs sm:text-sm text-slate-700">
+                    <Shield className="w-4 h-4 text-indigo-600 shrink-0" />
+                    <span>
+                      {isAm
+                        ? "በአስተዳዳሪ መለያ የተማሪ እይታ ላይ ነዎት።"
+                        : "You are previewing the Learner Dashboard as an Administrator."}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onOpenAdmin}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 rounded-lg transition"
+                  >
+                    <span>{isAm ? "ወደ አስተዳዳሪ ማዕከል" : "Open Admin Console"}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               )}
 
@@ -791,7 +883,7 @@ export default function Dashboard({
               )}
 
               {/* Your Feedback & Team Replies */}
-              {myFeedback.length > 0 && (
+              {!isAdmin && myFeedback.length > 0 && (
                 <section className="px-5 sm:px-7 py-6 space-y-4">
                   <div className="flex items-center justify-between gap-3">
                     <h2 className="text-base font-semibold text-slate-900">
@@ -859,33 +951,74 @@ export default function Dashboard({
                             </p>
                           )}
 
-                          {fb.admin_reply && (
-                            <div
-                              className={`rounded-xl border p-3 space-y-1 ${
-                                isDark
-                                  ? "border-indigo-500/30 bg-indigo-500/10"
-                                  : "border-indigo-200 bg-indigo-50/70"
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-2 text-xs font-semibold text-indigo-700">
-                                <span className="inline-flex items-center gap-1.5">
-                                  <MessageSquare className="w-3.5 h-3.5" />
-                                  <span>{isAm ? "የSkillVolt ቡድን መልስ" : "SkillVolt Team Reply"}</span>
-                                </span>
-                                {fb.replied_at && (
-                                  <span className="font-normal text-indigo-600/80">
-                                    {formatFriendlyDate(fb.replied_at)}
-                                  </span>
-                                )}
-                              </div>
-                              <p className="text-sm text-slate-800 leading-relaxed break-words">
-                                {fb.admin_reply}
-                              </p>
-                            </div>
-                          )}
+                          <TeamReplyBox
+                            reply={fb.admin_reply}
+                            repliedAt={fb.replied_at}
+                            isAm={isAm}
+                            isDark={isDark}
+                          />
                         </article>
                       );
                     })}
+                  </div>
+                </section>
+              )}
+
+              {/* Your Contact Inquiries & Team Replies */}
+              {!isAdmin && myContactMessages.length > 0 && (
+                <section className="px-5 sm:px-7 py-6 space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <h2 className="text-base font-semibold text-slate-900">
+                      {isAm ? "የእውቂያ መልዕክቶች እና የቡድን መልሶች" : "Your Contact Inquiries & Team Replies"}
+                    </h2>
+                    <span className="text-xs font-medium text-slate-500">
+                      {myContactMessages.length}{" "}
+                      {isAm ? "ተልኳል" : myContactMessages.length === 1 ? "inquiry" : "inquiries"}
+                    </span>
+                  </div>
+                  <div className="space-y-3">
+                    {myContactMessages.map((msg) => (
+                      <article
+                        key={msg.id}
+                        className={`rounded-2xl border p-4 space-y-2.5 ${
+                          isDark
+                            ? "border-[#262626] bg-[#161616]"
+                            : "border-slate-200 bg-slate-50/70"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+                              <Mail className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                              <span>{msg.subject}</span>
+                            </span>
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-xs font-semibold uppercase tracking-wider ${
+                                msg.status === "resolved"
+                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                  : msg.status === "read"
+                                    ? "bg-amber-50 text-amber-800 border border-amber-200"
+                                    : "bg-indigo-50 text-indigo-700 border border-indigo-200"
+                              }`}
+                            >
+                              {msg.status}
+                            </span>
+                          </div>
+                          <span className="text-xs text-slate-400">
+                            {formatFriendlyDate(msg.created_at)}
+                          </span>
+                        </div>
+                        <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-wrap break-words">
+                          {msg.message}
+                        </p>
+                        <TeamReplyBox
+                          reply={msg.admin_reply}
+                          repliedAt={msg.replied_at}
+                          isAm={isAm}
+                          isDark={isDark}
+                        />
+                      </article>
+                    ))}
                   </div>
                 </section>
               )}

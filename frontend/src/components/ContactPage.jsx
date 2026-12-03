@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
   AlertCircle,
+  ArrowRight,
   CheckCircle2,
   ExternalLink,
   Loader2,
@@ -9,6 +10,7 @@ import {
   MessageSquare,
   Phone,
   Send,
+  Shield,
 } from "lucide-react";
 import { api } from "../services/api";
 import Footer from "./Footer";
@@ -23,12 +25,14 @@ export default function ContactPage({
   onNavigate,
   onStartLearning,
   onOpenFeedback = null,
+  onOpenAdminSection = null,
   user = null,
   theme = "light",
   onToggleTheme,
   contactInfo = null,
 }) {
   const isAm = language === "am";
+  const isAdmin = user?.role === "admin";
 
   const [form, setForm] = useState({
     full_name: user?.full_name || "",
@@ -41,14 +45,25 @@ export default function ContactPage({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [submittedRecord, setSubmittedRecord] = useState(null);
+  const [showAdminPreviewForm, setShowAdminPreviewForm] = useState(false);
+  const [myMessages, setMyMessages] = useState([]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      setMyMessages([]);
+      return;
+    }
     setForm((prev) => ({
       ...prev,
       full_name: prev.full_name || user.full_name || "",
       email: prev.email || user.email || "",
     }));
+    if (user.role !== "admin") {
+      api
+        .getMyContactMessages()
+        .then((res) => setMyMessages(res?.messages || []))
+        .catch(() => {});
+    }
   }, [user]);
 
   const email = contactInfo?.email || null;
@@ -125,12 +140,18 @@ export default function ContactPage({
       setSubmittedRecord(response);
       setFieldErrors({});
       setForm({
-        full_name: "",
+        full_name: user?.full_name || "",
         email: user?.email || "",
         subject: "",
         message: "",
         website: "",
       });
+      if (user && !isAdmin) {
+        api
+          .getMyContactMessages()
+          .then((res) => setMyMessages(res?.messages || []))
+          .catch(() => {});
+      }
     } catch (err) {
       setSubmitError(
         err?.message || "We could not send your message right now. Please try again."
@@ -149,6 +170,7 @@ export default function ContactPage({
         languages={languages}
         onNavigate={onNavigate}
         onStartLearning={onStartLearning}
+        onOpenAdminSection={onOpenAdminSection}
         user={user}
         theme={theme}
         onToggleTheme={onToggleTheme}
@@ -268,14 +290,64 @@ export default function ContactPage({
             </div>
           </aside>
 
-          {/* Contact Form */}
-          <section className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-xs">
-            <h2 className="text-lg font-bold text-slate-900 mb-1">
-              {isAm ? "መልእክት ይላኩ" : "Send us a Message"}
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-500 mb-6">
-              All fields marked below are required.
-            </p>
+          {/* Contact Form OR Admin Console Notice */}
+          <section className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-xs space-y-6">
+            {isAdmin && (
+              <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-5 space-y-3">
+                <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-indigo-700">
+                  <Shield className="w-4 h-4 text-indigo-600" />
+                  <span>{isAm ? "የአስተዳዳሪ እይታ" : "Administrator Mode"}</span>
+                </div>
+                <div className="space-y-1">
+                  <h2 className="text-lg font-bold text-slate-900">
+                    {isAm
+                      ? "የተጠቃሚ መልዕክቶችን በአስተዳዳሪ ሳጥን ውስጥ ያስተዳድሩ"
+                      : "Manage incoming inquiries in Team Contact Inbox"}
+                  </h2>
+                  <p className="text-sm text-slate-600 leading-relaxed">
+                    {isAm
+                      ? "በአስተዳዳሪ መለያ ገብተዋል። ተማሪዎች እና ጎብኚዎች የሚልኩትን መልዕክት ማየት እና መመለስ ከፈለጉ ወደ Team Contact Inbox ይሂዱ።"
+                      : "You are signed in as an Administrator. Instead of sending a support ticket to yourself, open Team Contact Inbox to review messages and reply to learners."}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenAdminSection ? onOpenAdminSection("inbox") : onNavigate("admin")
+                    }
+                    className="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-4 py-2.5 rounded-xl transition"
+                  >
+                    <span>{isAm ? "የእውቂያ ሳጥን ክፈት" : "Open Team Contact Inbox"}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowAdminPreviewForm((v) => !v)}
+                    className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs sm:text-sm font-medium text-slate-700 transition"
+                  >
+                    {showAdminPreviewForm
+                      ? isAm
+                        ? "ቅድመ-እይታ ደብቅ"
+                        : "Hide public form preview"
+                      : isAm
+                        ? "የህዝብ ቅጹን አሳይ"
+                        : "Preview public contact form"}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {(!isAdmin || showAdminPreviewForm) && (
+              <>
+                <div>
+                  <h2 className="text-lg font-bold text-slate-900 mb-1">
+                    {isAm ? "መልእክት ይላኩ" : "Send us a Message"}
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-500">
+                    All fields marked below are required.
+                  </p>
+                </div>
 
             {submittedRecord && (
               <div
@@ -445,8 +517,70 @@ export default function ContactPage({
                 )}
               </button>
             </form>
+              </>
+            )}
           </section>
         </div>
+
+        {/* Signed-in learner's Contact Inquiries & Team Replies */}
+        {user && !isAdmin && myMessages.length > 0 && (
+          <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-7 space-y-4 shadow-xs">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-lg font-bold text-slate-900">
+                {isAm ? "የእርስዎ መልዕክቶች እና የቡድን መልሶች" : "Your Contact Inquiries & Team Replies"}
+              </h2>
+              <span className="text-xs font-medium text-slate-500">
+                {myMessages.length} {isAm ? "ተልኳል" : myMessages.length === 1 ? "message" : "messages"}
+              </span>
+            </div>
+            <div className="space-y-3">
+              {myMessages.map((m) => (
+                <article
+                  key={m.id}
+                  className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-sm text-slate-900">{m.subject}</span>
+                      <span
+                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-full uppercase tracking-wider ${
+                          m.status === "resolved"
+                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            : m.status === "read"
+                              ? "bg-amber-50 text-amber-800 border border-amber-200"
+                              : "bg-indigo-50 text-indigo-700 border border-indigo-200"
+                        }`}
+                      >
+                        {m.status}
+                      </span>
+                    </div>
+                    <span className="text-xs text-slate-400">
+                      {new Date(m.created_at).toLocaleDateString()}
+                    </span>
+                  </div>
+                  <p className="text-sm text-slate-700 whitespace-pre-wrap break-words">
+                    {m.message}
+                  </p>
+                  {m.admin_reply && (
+                    <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-xs font-semibold text-indigo-700">
+                        <span>{isAm ? "የSkillVolt ቡድን መልስ" : "SkillVolt Team Reply"}</span>
+                        {m.replied_at && (
+                          <span className="font-normal text-indigo-600/80">
+                            {new Date(m.replied_at).toLocaleString()}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-sm text-slate-800 whitespace-pre-wrap break-words">
+                        {m.admin_reply}
+                      </p>
+                    </div>
+                  )}
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
       </main>
 
       <Footer
@@ -454,6 +588,8 @@ export default function ContactPage({
         onNavigate={onNavigate}
         onStartLearning={onStartLearning}
         onOpenFeedback={onOpenFeedback}
+        onOpenAdminSection={onOpenAdminSection}
+        user={user}
         contactInfo={contactInfo}
       />
     </div>

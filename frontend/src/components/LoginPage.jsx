@@ -60,6 +60,7 @@ export default function LoginPage({
   languages = [],
   onNavigate,
   onOpenFeedback = null,
+  onOpenAdminSection = null,
   nextPath = "/dashboard",
   authError = "",
   reason = "",
@@ -139,6 +140,7 @@ export default function LoginPage({
             handleContinueWithGoogle();
           }
         }}
+        onOpenAdminSection={onOpenAdminSection}
         user={user}
         theme={theme}
         onToggleTheme={onToggleTheme}
@@ -358,6 +360,8 @@ export default function LoginPage({
         onNavigate={onNavigate}
         onStartLearning={() => (user ? onNavigate("learn") : handleContinueWithGoogle())}
         onOpenFeedback={onOpenFeedback}
+        onOpenAdminSection={onOpenAdminSection}
+        user={user}
         contactInfo={contactInfo}
       />
     </div>

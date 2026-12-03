@@ -20,6 +20,7 @@ export default function FeaturesPage({
   onNavigate,
   onStartLearning,
   onOpenFeedback = null,
+  onOpenAdminSection = null,
   user = null,
   theme = "light",
   onToggleTheme,
@@ -81,6 +82,7 @@ export default function FeaturesPage({
         languages={languages}
         onNavigate={onNavigate}
         onStartLearning={onStartLearning}
+        onOpenAdminSection={onOpenAdminSection}
         user={user}
         theme={theme}
         onToggleTheme={onToggleTheme}
@@ -209,6 +211,8 @@ export default function FeaturesPage({
         onNavigate={onNavigate}
         onStartLearning={onStartLearning}
         onOpenFeedback={onOpenFeedback}
+        onOpenAdminSection={onOpenAdminSection}
+        user={user}
         contactInfo={contactInfo}
       />
     </div>

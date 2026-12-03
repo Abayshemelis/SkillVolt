@@ -6,10 +6,13 @@ export default function Footer({
   onNavigate,
   onStartLearning,
   onOpenFeedback = null,
+  onOpenAdminSection = null,
+  user = null,
   contactInfo = null,
   fullWidth = false,
 }) {
   const isAm = language === "am";
+  const isAdmin = user?.role === "admin";
   const year = new Date().getFullYear();
 
   const email = contactInfo?.email || null;
@@ -87,18 +90,32 @@ export default function Footer({
                   {isAm ? "ስለ እኛ" : "About Us"}
                 </a>
               </li>
-              <li>
-                <a
-                  href="/contact"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onNavigate("contact");
-                  }}
-                  className={linkClass}
-                >
-                  {isAm ? "ያግኙን" : "Contact Us"}
-                </a>
-              </li>
+              {isAdmin ? (
+                <li>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenAdminSection ? onOpenAdminSection("inbox") : onNavigate("admin")
+                    }
+                    className={linkClass}
+                  >
+                    {isAm ? "የእውቂያ ሳጥን" : "Contact Inbox"}
+                  </button>
+                </li>
+              ) : (
+                <li>
+                  <a
+                    href="/contact"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onNavigate("contact");
+                    }}
+                    className={linkClass}
+                  >
+                    {isAm ? "ያግኙን" : "Contact Us"}
+                  </a>
+                </li>
+              )}
               <li>
                 <a
                   href="/features"
@@ -111,16 +128,30 @@ export default function Footer({
                   {isAm ? "ባህሪያት" : "Features"}
                 </a>
               </li>
-              {onOpenFeedback && (
+              {isAdmin ? (
                 <li>
                   <button
                     type="button"
-                    onClick={onOpenFeedback}
+                    onClick={() =>
+                      onOpenAdminSection ? onOpenAdminSection("feedback") : onNavigate("admin")
+                    }
                     className={linkClass}
                   >
-                    {isAm ? "ግብረመልስ" : "Feedback"}
+                    {isAm ? "የተማሪዎች ግብረመልስ" : "Feedback Queue"}
                   </button>
                 </li>
+              ) : (
+                onOpenFeedback && (
+                  <li>
+                    <button
+                      type="button"
+                      onClick={onOpenFeedback}
+                      className={linkClass}
+                    >
+                      {isAm ? "ግብረመልስ" : "Feedback"}
+                    </button>
+                  </li>
+                )
               )}
             </ul>
           </nav>
@@ -229,6 +260,60 @@ export default function Footer({
                     ))}
                   </div>
                 )}
+                {isAdmin && (
+                  <div className="pt-2 border-t border-slate-100 flex flex-col items-start gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenAdminSection ? onOpenAdminSection("inbox") : onNavigate("admin")
+                      }
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-700 transition"
+                    >
+                      <span>{isAm ? "የእውቂያ ሳጥን ክፈት" : "Open Contact Inbox"}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenAdminSection ? onOpenAdminSection("feedback") : onNavigate("admin")
+                      }
+                      className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-indigo-600 transition"
+                    >
+                      <span>{isAm ? "ግብረመልስ ክፈት" : "Review Feedback Queue"}</span>
+                      <ArrowRight className="w-3 h-3" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : isAdmin ? (
+              <div className="space-y-2.5 text-sm text-slate-600">
+                <p className="leading-relaxed">
+                  {isAm
+                    ? "የአስተዳዳሪ መለያ ገብተዋል። የተጠቃሚ ጥያቄዎችን እና ግብረመልሶችን በቀጥታ ያስተዳድሩ።"
+                    : "Signed in as Admin. Manage incoming inquiries and learner feedback in the Admin Console."}
+                </p>
+                <div className="flex flex-col items-start gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenAdminSection ? onOpenAdminSection("inbox") : onNavigate("admin")
+                    }
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-indigo-600 hover:text-indigo-700 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 rounded"
+                  >
+                    <span>{isAm ? "የእውቂያ ሳጥን ክፈት" : "Open Contact Inbox"}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenAdminSection ? onOpenAdminSection("feedback") : onNavigate("admin")
+                    }
+                    className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-700 hover:text-indigo-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 rounded"
+                  >
+                    <span>{isAm ? "ግብረመልሶችን ይገምግሙ" : "Review Feedback Queue"}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="space-y-2.5 text-sm text-slate-600">
@@ -279,24 +364,49 @@ export default function Footer({
             >
               {isAm ? "ስለ እኛ" : "About Us"}
             </a>
-            <a
-              href="/contact"
-              onClick={(e) => {
-                e.preventDefault();
-                onNavigate("contact");
-              }}
-              className="hover:text-indigo-600 transition"
-            >
-              {isAm ? "ያግኙን" : "Contact Us"}
-            </a>
-            {onOpenFeedback && (
-              <button
-                type="button"
-                onClick={onOpenFeedback}
-                className="hover:text-indigo-600 transition"
-              >
-                {isAm ? "ግብረመልስ" : "Feedback"}
-              </button>
+            {isAdmin ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenAdminSection ? onOpenAdminSection("inbox") : onNavigate("admin")
+                  }
+                  className="hover:text-indigo-600 transition"
+                >
+                  {isAm ? "የእውቂያ ሳጥን" : "Contact Inbox"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenAdminSection ? onOpenAdminSection("feedback") : onNavigate("admin")
+                  }
+                  className="hover:text-indigo-600 transition"
+                >
+                  {isAm ? "ግብረመልስ" : "Feedback Queue"}
+                </button>
+              </>
+            ) : (
+              <>
+                <a
+                  href="/contact"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate("contact");
+                  }}
+                  className="hover:text-indigo-600 transition"
+                >
+                  {isAm ? "ያግኙን" : "Contact Us"}
+                </a>
+                {onOpenFeedback && (
+                  <button
+                    type="button"
+                    onClick={onOpenFeedback}
+                    className="hover:text-indigo-600 transition"
+                  >
+                    {isAm ? "ግብረመልስ" : "Feedback"}
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>

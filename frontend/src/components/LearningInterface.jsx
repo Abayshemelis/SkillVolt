@@ -550,7 +550,7 @@ export default function LearningInterface({
               <span className="truncate">{t.adminPanel}</span>
             </button>
           )}
-          {user && onOpenFeedback && (
+          {user && user.role !== "admin" && onOpenFeedback && (
             <button
               type="button"
               onClick={() => {
@@ -801,7 +801,7 @@ export default function LearningInterface({
                 <Shield className="w-4 h-4 text-amber-600" />
               </button>
             )}
-            {user && onOpenFeedback && (
+            {user && user.role !== "admin" && onOpenFeedback && (
               <button
                 type="button"
                 onClick={onOpenFeedback}

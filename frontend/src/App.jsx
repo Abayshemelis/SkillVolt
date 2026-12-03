@@ -125,6 +125,7 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [adminTab, setAdminTab] = useState("analytics");
   const [theme, setTheme] = useState(() => {
     try {
       return localStorage.getItem("skillvolt_theme") === "dark" ? "dark" : "light";
@@ -248,8 +249,10 @@ export default function App() {
       }
       if (nextView === "login") {
         if (user) {
-          setViewRaw("dashboard");
-          window.history.replaceState({ view: "dashboard" }, "", "/dashboard");
+          const fallbackView = user.role === "admin" ? "admin" : "dashboard";
+          const fallbackPath = fallbackView === "admin" ? "/admin" : "/dashboard";
+          setViewRaw(fallbackView);
+          window.history.replaceState({ view: fallbackView }, "", fallbackPath);
           window.scrollTo({ top: 0, behavior: "smooth" });
           return;
         }
@@ -289,8 +292,10 @@ export default function App() {
       const nextView = e.state?.view ?? urlView ?? "notfound";
       if (nextView === "login") {
         if (user) {
-          setViewRaw("dashboard");
-          window.history.replaceState({ view: "dashboard" }, "", "/dashboard");
+          const fallbackView = user.role === "admin" ? "admin" : "dashboard";
+          const fallbackPath = fallbackView === "admin" ? "/admin" : "/dashboard";
+          setViewRaw(fallbackView);
+          window.history.replaceState({ view: fallbackView }, "", fallbackPath);
           return;
         }
         setLoginMeta(readLoginQuery());
@@ -400,7 +405,14 @@ export default function App() {
     }
     if (view === "login" && user && !loginMeta.error) {
       const targetView = viewFromPath(loginMeta.next) || "dashboard";
-      const safeView = targetView === "login" ? "dashboard" : targetView;
+      const safeView =
+        targetView === "login"
+          ? user.role === "admin"
+            ? "admin"
+            : "dashboard"
+          : user.role === "admin" && targetView === "dashboard"
+            ? "admin"
+            : targetView;
       const safePath = VIEW_TO_PATH[safeView] || "/dashboard";
       setViewRaw(safeView);
       window.history.replaceState({ view: safeView }, "", safePath);
@@ -459,6 +471,14 @@ export default function App() {
     setView("learn");
   };
 
+  const openAdminSection = useCallback(
+    (sectionId = "analytics") => {
+      setAdminTab(sectionId);
+      setView("admin");
+    },
+    [setView]
+  );
+
   const handleOpenFeedback = () => {
     if (!user) {
       try {
@@ -469,6 +489,10 @@ export default function App() {
           ? loginMeta.next || "/dashboard"
           : VIEW_TO_PATH[view] || "/";
       navigateToLogin(targetNext);
+      return;
+    }
+    if (user.role === "admin") {
+      openAdminSection("feedback");
       return;
     }
     setFeedbackOpen(true);
@@ -546,6 +570,7 @@ export default function App() {
             onToggleTheme={toggleTheme}
             contactInfo={contactInfo}
             onOpenFeedback={handleOpenFeedback}
+            onOpenAdminSection={openAdminSection}
           />
         </Suspense>
       );
@@ -579,10 +604,13 @@ export default function App() {
           <AdminPanel
             language={language}
             onBackHome={() => setView("landing")}
+            onOpenDashboard={() => setView("dashboard")}
             onLogout={handleLogout}
             theme={theme}
             onToggleTheme={toggleTheme}
             user={user}
+            initialTab={adminTab}
+            onTabChange={setAdminTab}
           />
         </Suspense>
       );
@@ -596,8 +624,10 @@ export default function App() {
             onBackHome={() => setView("landing")}
             onOpenLearn={handleStartLearning}
             onOpenTopics={() => setView("topics")}
+            onOpenAdmin={() => openAdminSection("analytics")}
             onResumeConversation={handleResumeConversation}
             onLogout={handleLogout}
+            user={user}
             theme={theme}
             onToggleTheme={toggleTheme}
           />
@@ -619,6 +649,7 @@ export default function App() {
             onToggleTheme={toggleTheme}
             contactInfo={contactInfo}
             onOpenFeedback={handleOpenFeedback}
+            onOpenAdminSection={openAdminSection}
           />
         </Suspense>
       );
@@ -638,6 +669,7 @@ export default function App() {
             onToggleTheme={toggleTheme}
             contactInfo={contactInfo}
             onOpenFeedback={handleOpenFeedback}
+            onOpenAdminSection={openAdminSection}
           />
         </Suspense>
       );
@@ -657,6 +689,7 @@ export default function App() {
             onToggleTheme={toggleTheme}
             contactInfo={contactInfo}
             onOpenFeedback={handleOpenFeedback}
+            onOpenAdminSection={openAdminSection}
           />
         </Suspense>
       );
@@ -672,6 +705,7 @@ export default function App() {
             onBackHome={() => setView("landing")}
             onAskTopicQuestion={handleStartLearning}
             onOpenFeedback={handleOpenFeedback}
+            onOpenAdminSection={openAdminSection}
             onNavigate={setView}
             user={user}
             contactInfo={contactInfo}
@@ -700,7 +734,7 @@ export default function App() {
             onBackHome={() => setView("landing")}
             onOpenTopics={() => setView("topics")}
             onOpenDashboard={() => setView("dashboard")}
-            onOpenAdmin={() => setView("admin")}
+            onOpenAdmin={() => openAdminSection("analytics")}
             onOpenFeedback={handleOpenFeedback}
             onLogout={handleLogout}
             user={user}
@@ -719,7 +753,8 @@ export default function App() {
         onNavigate={setView}
         onOpenTopics={() => setView("topics")}
         onOpenDashboard={() => setView("dashboard")}
-        onOpenAdmin={() => setView("admin")}
+        onOpenAdmin={() => openAdminSection("analytics")}
+        onOpenAdminSection={openAdminSection}
         languages={languages}
         contactInfo={contactInfo}
         user={user}

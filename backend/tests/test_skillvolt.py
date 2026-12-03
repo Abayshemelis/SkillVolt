@@ -1695,6 +1695,33 @@ def test_google_oauth_pkce_flow_sessions_isolation_csrf_and_revocation(client: T
         assert db.query(QuizAttempt).filter(QuizAttempt.user_id == user1_id).count() == 1
         db.close()
 
+    # 4b. Configured admin_email signs in -> default /dashboard routes to /admin, explicit /learn preserved
+    with TestClient(app) as c_adm:
+        cb_admin = run_google_login(
+            c_adm,
+            sub="google-sub-admin-900",
+            email="google-admin@gmail.com",
+            full_name="Platform Admin",
+            picture="https://lh3.googleusercontent.com/a/admin",
+            next_target="/dashboard",
+        )
+        assert cb_admin.status_code == 302
+        assert cb_admin.headers["location"].endswith("/admin")
+        sess_admin = c_adm.get("/api/v1/auth/session")
+        assert sess_admin.status_code == 200
+        assert sess_admin.json()["user"]["role"] == "admin"
+
+        cb_admin_learn = run_google_login(
+            c_adm,
+            sub="google-sub-admin-900",
+            email="google-admin@gmail.com",
+            full_name="Platform Admin",
+            picture="https://lh3.googleusercontent.com/a/admin",
+            next_target="/learn",
+        )
+        assert cb_admin_learn.status_code == 302
+        assert cb_admin_learn.headers["location"].endswith("/learn")
+
     # 5. Production redirect & Secure cookie resolution check
     prod_settings = Settings(
         environment="production",
@@ -1765,6 +1792,30 @@ def test_database_migration_preserves_legacy_records_and_avoids_email_merging():
                     "VALUES ('legacy-fb-1', 'legacy-u1', NULL, 'suggestion', 'helpful', 'Keep improving!', 'new', '2026-01-02 00:00:00')"
                 )
             )
+            # Also simulate a pre-005 contact_messages table without admin_reply / replied_at
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE contact_messages (
+                        id VARCHAR(36) NOT NULL PRIMARY KEY,
+                        user_id VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
+                        full_name VARCHAR(120) NOT NULL,
+                        email VARCHAR(255) NOT NULL,
+                        subject VARCHAR(200) NOT NULL,
+                        message TEXT NOT NULL,
+                        ip_hash VARCHAR(64),
+                        status VARCHAR(20) NOT NULL DEFAULT 'new',
+                        created_at DATETIME NOT NULL
+                    )
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO contact_messages (id, user_id, full_name, email, subject, message, status, created_at) "
+                    "VALUES ('legacy-contact-1', 'legacy-u1', 'Legacy Learner', 'shared@gmail.com', 'Help', 'Need help accessing courses.', 'new', '2026-01-03 00:00:00')"
+                )
+            )
         Base.metadata.create_all(bind=mig_engine)
         with mig_engine.begin() as conn:
             conn.execute(
@@ -1780,6 +1831,8 @@ def test_database_migration_preserves_legacy_records_and_avoids_email_merging():
         assert {"google_sub", "full_name", "picture_url", "last_login_at"}.issubset(col_names)
         fb_col_names = {c["name"] for c in insp.get_columns("feedback_records")}
         assert {"category", "status", "admin_reply", "replied_at"}.issubset(fb_col_names)
+        contact_col_names = {c["name"] for c in insp.get_columns("contact_messages")}
+        assert {"admin_reply", "replied_at"}.issubset(contact_col_names)
 
         # Verify legacy user + conversation preserved AND verified Google user with same email does NOT auto-merge
         from sqlalchemy.orm import sessionmaker
@@ -1807,6 +1860,8 @@ def test_database_migration_preserves_legacy_records_and_avoids_email_merging():
         assert conv_owner == "legacy-u1"
         fb_comment = s.execute(text("SELECT comment FROM feedback_records WHERE id='legacy-fb-1'")).scalar()
         assert fb_comment == "Keep improving!"
+        c_subj = s.execute(text("SELECT subject FROM contact_messages WHERE id='legacy-contact-1'")).scalar()
+        assert c_subj == "Help"
         s.close()
     finally:
         mig_engine.dispose()
@@ -1876,12 +1931,23 @@ def test_admin_contact_inbox_and_feedback_review_workflow(client: TestClient):
     assert by_id[signed_id]["account"]["email"] == "feedback_learner@gmail.com"
     assert by_id[signed_id]["account"]["full_name"] == "Hanna Tadesse"
 
-    # Admin marks messages read / resolved cleanly
-    assert client.patch(
+    # Admin marks messages read / resolved AND attaches an in-app reply cleanly
+    contact_reply_res = client.patch(
         f"/api/v1/admin/contact-messages/{signed_id}",
         headers=admin_headers,
-        json={"status": "resolved"},
-    ).status_code == 200
+        json={
+            "status": "resolved",
+            "admin_reply": "Yes Hanna! You can retake any quiz anytime from Topics & Quizzes.",
+        },
+    )
+    assert contact_reply_res.status_code == 200
+    assert contact_reply_res.json()["status"] == "resolved"
+    assert (
+        contact_reply_res.json()["admin_reply"]
+        == "Yes Hanna! You can retake any quiz anytime from Topics & Quizzes."
+    )
+    assert contact_reply_res.json()["replied_at"] is not None
+
     resolved_only = client.get(
         "/api/v1/admin/contact-messages",
         headers=admin_headers,
@@ -1890,6 +1956,23 @@ def test_admin_contact_inbox_and_feedback_review_workflow(client: TestClient):
     assert len(resolved_only["messages"]) == 1
     assert resolved_only["messages"][0]["id"] == signed_id
     assert resolved_only["counts"]["resolved"] == 1
+    assert (
+        resolved_only["messages"][0]["admin_reply"]
+        == "Yes Hanna! You can retake any quiz anytime from Topics & Quizzes."
+    )
+
+    # Signed-in learner retrieves their own contact inquiry & team reply (guest message excluded)
+    assert client.get("/api/v1/contact/my-messages").status_code == 401
+    my_contact_res = client.get("/api/v1/contact/my-messages", headers=learner_headers)
+    assert my_contact_res.status_code == 200
+    my_contacts = my_contact_res.json()["messages"]
+    assert len(my_contacts) == 1
+    assert my_contacts[0]["id"] == signed_id
+    assert (
+        my_contacts[0]["admin_reply"]
+        == "Yes Hanna! You can retake any quiz anytime from Topics & Quizzes."
+    )
+    assert my_contacts[0]["replied_at"] is not None
 
     # 2. Learner asks AI Tutor, submits thumbs rating, then adds optional written note
     chat = client.post(
@@ -2023,6 +2106,9 @@ def test_admin_contact_inbox_and_feedback_review_workflow(client: TestClient):
     other_fb_res = client.get("/api/v1/assistant/feedback", headers=other_headers)
     assert other_fb_res.status_code == 200
     assert other_fb_res.json()["feedback"] == []
+    other_contact_res = client.get("/api/v1/contact/my-messages", headers=other_headers)
+    assert other_contact_res.status_code == 200
+    assert other_contact_res.json()["messages"] == []
 
 
 def test_seo_security_audit_controls(client: TestClient, monkeypatch):

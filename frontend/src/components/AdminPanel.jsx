@@ -8,6 +8,7 @@ import {
   ChevronRight,
   ExternalLink,
   Globe,
+  LayoutDashboard,
   Loader2,
   Lock,
   LogOut,
@@ -22,7 +23,6 @@ import {
   ThumbsUp,
   Users,
   X,
-  Zap,
 } from "lucide-react";
 import { api } from "../services/api";
 import AnalyticsDashboard from "./AnalyticsDashboard";
@@ -64,14 +64,17 @@ const FOOTPRINT_LABELS = {
 export default function AdminPanel({
   language,
   onBackHome,
+  onOpenDashboard = null,
   onLogout,
   theme = "light",
   onToggleTheme,
   user = null,
+  initialTab = "analytics",
+  onTabChange = null,
 }) {
   const isAm = language === "am";
   const isDark = theme === "dark";
-  const [tab, setTab] = useState("analytics");
+  const [tab, setTab] = useState(initialTab || "analytics");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -87,11 +90,21 @@ export default function AdminPanel({
   const [feedbackFilter, setFeedbackFilter] = useState("all");
   const [busyItemId, setBusyItemId] = useState(null);
   const [replyDrafts, setReplyDrafts] = useState({});
+  const [contactReplyDrafts, setContactReplyDrafts] = useState({});
   const [newResource, setNewResource] = useState({
     topic_id: "computer-fundamentals",
     title: "",
     source_url: "",
   });
+
+  useEffect(() => {
+    if (initialTab) setTab(initialTab);
+  }, [initialTab]);
+
+  const selectTab = (nextTab) => {
+    setTab(nextTab);
+    onTabChange?.(nextTab);
+  };
 
   useEffect(() => {
     if (!mobileMenuOpen) return undefined;
@@ -191,13 +204,13 @@ export default function AdminPanel({
     }
   };
 
-  const updateContactStatus = async (messageId, nextStatus) => {
-    setBusyItemId(messageId);
+  const updateTriageRecord = async (itemId, requestFn, refreshFn, onReplySaved) => {
+    setBusyItemId(itemId);
+    setError("");
     try {
-      await api.adminUpdateContactMessage(messageId, nextStatus);
-      const msgRes = await api.adminContactMessages();
-      setContactMessages(msgRes.messages || []);
-      setContactCounts(msgRes.counts || { total: 0, new: 0, read: 0, resolved: 0 });
+      await requestFn();
+      await refreshFn();
+      onReplySaved?.();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -205,27 +218,50 @@ export default function AdminPanel({
     }
   };
 
-  const updateFeedbackStatus = async (feedbackId, nextStatus, replyText = null) => {
-    setBusyItemId(feedbackId);
-    setError("");
-    try {
-      const cleanReply = typeof replyText === "string" ? replyText.trim() : "";
-      await api.adminUpdateFeedback(
-        feedbackId,
-        nextStatus,
-        cleanReply ? cleanReply : null
-      );
-      const fbRes = await api.adminFeedback();
-      setFeedbackItems(fbRes.feedback || []);
-      setFeedbackCounts(fbRes.counts || { total: 0, helpful: 0, not_helpful: 0, new: 0, reviewed: 0, ai_answer: 0, general: 0 });
-      if (cleanReply) {
-        setReplyDrafts((prev) => ({ ...prev, [feedbackId]: "" }));
+  const updateContactStatus = (messageId, nextStatus, replyText = null) => {
+    const cleanReply = typeof replyText === "string" ? replyText.trim() : "";
+    return updateTriageRecord(
+      messageId,
+      () => api.adminUpdateContactMessage(messageId, nextStatus, cleanReply || null),
+      async () => {
+        const msgRes = await api.adminContactMessages();
+        setContactMessages(msgRes.messages || []);
+        setContactCounts(msgRes.counts || { total: 0, new: 0, read: 0, resolved: 0 });
+      },
+      () => {
+        if (cleanReply) {
+          setContactReplyDrafts((prev) => ({ ...prev, [messageId]: "" }));
+        }
       }
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusyItemId(null);
-    }
+    );
+  };
+
+  const updateFeedbackStatus = (feedbackId, nextStatus, replyText = null) => {
+    const cleanReply = typeof replyText === "string" ? replyText.trim() : "";
+    return updateTriageRecord(
+      feedbackId,
+      () => api.adminUpdateFeedback(feedbackId, nextStatus, cleanReply || null),
+      async () => {
+        const fbRes = await api.adminFeedback();
+        setFeedbackItems(fbRes.feedback || []);
+        setFeedbackCounts(
+          fbRes.counts || {
+            total: 0,
+            helpful: 0,
+            not_helpful: 0,
+            new: 0,
+            reviewed: 0,
+            ai_answer: 0,
+            general: 0,
+          }
+        );
+      },
+      () => {
+        if (cleanReply) {
+          setReplyDrafts((prev) => ({ ...prev, [feedbackId]: "" }));
+        }
+      }
+    );
   };
 
   const filteredContactMessages = contactMessages.filter((m) =>
@@ -241,83 +277,134 @@ export default function AdminPanel({
     return true;
   });
 
-  const tabs = [
-    { id: "analytics", label: isAm ? "ትንታኔ" : "Analytics", icon: BarChart3 },
+  const navGroups = [
     {
-      id: "inbox",
-      label: isAm ? "መልዕክቶች" : "Contact Inbox",
-      count: contactCounts.new || contactCounts.total || null,
-      icon: Mail,
+      id: "overview",
+      title: isAm ? "አጠቃላይ እይታ" : "Overview",
+      items: [
+        { id: "analytics", label: isAm ? "ትንታኔ" : "Analytics", icon: BarChart3 },
+        { id: "monitoring", label: isAm ? "ሲስተም" : "System Health", icon: Activity },
+      ],
     },
     {
-      id: "feedback",
-      label: isAm ? "ግብረመልስ" : "Feedback",
-      count: feedbackCounts.new || feedbackCounts.total || null,
-      icon: ThumbsUp,
+      id: "triage",
+      title: isAm ? "መልዕክቶች እና ግብረመልስ" : "Inbox & Triage",
+      items: [
+        {
+          id: "inbox",
+          label: isAm ? "የእውቂያ ሳጥን" : "Contact Inbox",
+          count: contactCounts.new || contactCounts.total || null,
+          urgentCount: contactCounts.new || 0,
+          icon: Mail,
+        },
+        {
+          id: "feedback",
+          label: isAm ? "ግብረመልስ" : "Feedback Queue",
+          count: feedbackCounts.new || feedbackCounts.total || null,
+          urgentCount: feedbackCounts.new || 0,
+          icon: ThumbsUp,
+        },
+      ],
     },
     {
-      id: "users",
-      label: isAm ? "ተጠቃሚዎች" : "Accounts",
-      count: users.length || null,
-      icon: Users,
+      id: "management",
+      title: isAm ? "አስተዳደር" : "Management",
+      items: [
+        {
+          id: "users",
+          label: isAm ? "ተጠቃሚዎች" : "Accounts",
+          count: users.length || null,
+          icon: Users,
+        },
+        {
+          id: "languages",
+          label: isAm ? "ቋንቋዎች" : "Languages",
+          count: languages.length ? languages.filter((l) => l.is_active).length : null,
+          icon: Globe,
+        },
+        {
+          id: "resources",
+          label: isAm ? "መርጃዎች" : "Resources",
+          count: resources.length || null,
+          icon: BookOpen,
+        },
+      ],
     },
-    {
-      id: "languages",
-      label: isAm ? "ቋንቋዎች" : "Languages",
-      count: languages.length ? languages.filter((l) => l.is_active).length : null,
-      icon: Globe,
-    },
-    {
-      id: "resources",
-      label: isAm ? "መርጃዎች" : "Resources",
-      count: resources.length || null,
-      icon: BookOpen,
-    },
-    { id: "monitoring", label: isAm ? "ሲስተም" : "System", icon: Activity },
   ];
 
+  const tabs = navGroups.flatMap((group) => group.items);
   const activeTabItem = tabs.find((item) => item.id === tab) || tabs[0];
 
-  // Shared top shell header
+  // Top shell header for signed-out / non-admin screens OR mobile console bar
   const renderShellHeader = (showTabs = false) => (
     <>
       <header className="bg-white border-b border-slate-200 sticky top-0 z-20">
         <div className="w-full px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={onBackHome}
-              className="hidden sm:inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 transition shrink-0"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>{isAm ? "ወደ SkillVolt ተመለስ" : "Back to SkillVolt"}</span>
-            </button>
-            <span className="text-slate-300 hidden sm:inline">/</span>
-            <div className="inline-flex items-center gap-2 min-w-0">
-              <span className="w-8 h-8 rounded-xl bg-indigo-600 text-white inline-flex items-center justify-center shrink-0">
-                <Zap className="w-4 h-4" />
+            {!showTabs && (
+              <>
+                <button
+                  type="button"
+                  onClick={onBackHome}
+                  className="hidden sm:inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 transition shrink-0"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>{isAm ? "ወደ SkillVolt ተመለስ" : "Back to SkillVolt"}</span>
+                </button>
+                <span className="text-slate-300 hidden sm:inline">/</span>
+              </>
+            )}
+
+            <div className="inline-flex items-center gap-2.5 min-w-0">
+              <span
+                className={`w-8 h-8 rounded-xl bg-indigo-600 text-white inline-flex items-center justify-center shrink-0 ${
+                  showTabs ? "md:hidden" : ""
+                }`}
+              >
+                <Shield className="w-4 h-4" />
               </span>
-              <span className="font-semibold text-slate-900 text-sm sm:text-base truncate">
-                {isAm ? "የአስተዳዳሪ ማዕከል" : "SkillVolt Admin"}
-              </span>
+              {showTabs ? (
+                <div className="min-w-0 flex items-center gap-2">
+                  <activeTabItem.icon className="hidden md:inline-block w-4 h-4 text-indigo-600 shrink-0" />
+                  <h1 className="font-semibold text-slate-900 text-sm sm:text-base truncate">
+                    {activeTabItem.label}
+                  </h1>
+                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                    {isAm ? "አስተዳደር" : "Admin Console"}
+                  </span>
+                </div>
+              ) : (
+                <span className="font-semibold text-slate-900 text-sm sm:text-base truncate">
+                  {isAm ? "የአስተዳዳሪ ማዕከል" : "SkillVolt Admin"}
+                </span>
+              )}
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {showTabs && tab !== "analytics" && (
+              <button
+                type="button"
+                onClick={loadAll}
+                title={isAm ? "አድስ" : "Refresh"}
+                aria-label="Refresh admin data"
+                className="hidden sm:inline-flex p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition"
+              >
+                <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+              </button>
+            )}
             {user && (
-              <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-xs text-slate-700 font-medium">
+              <span className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-xs text-slate-700 font-medium">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                 {user.email}
               </span>
             )}
             {onToggleTheme && <ThemeToggle theme={theme} onToggle={onToggleTheme} />}
-            {user && (
+            {user && !showTabs && (
               <button
                 type="button"
                 onClick={handleSignOut}
-                className={`${
-                  showTabs ? "hidden md:inline-flex" : "inline-flex"
-                } items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 transition`}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 transition"
                 title={isAm ? "ውጣ" : "Sign out"}
               >
                 <LogOut className="w-3.5 h-3.5" />
@@ -344,55 +431,25 @@ export default function AdminPanel({
         </div>
 
         {showTabs && (
-          <>
-            <div className="hidden md:block border-t border-slate-100">
-              <nav className="w-full px-4 sm:px-6 lg:px-8 flex items-center gap-1 overflow-x-auto">
-                {tabs.map((t) => {
-                  const active = tab === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => setTab(t.id)}
-                      className={`inline-flex items-center gap-2 px-3 py-2.5 text-sm font-medium border-b-2 transition whitespace-nowrap shrink-0 ${
-                        active
-                          ? "border-indigo-600 text-slate-900"
-                          : "border-transparent text-slate-500 hover:text-slate-800"
-                      }`}
-                    >
-                      <t.icon className={`w-4 h-4 ${active ? "text-indigo-600" : ""}`} />
-                      <span>{t.label}</span>
-                      {t.count !== null && t.count !== undefined && (
-                        <span className="text-[11px] tabular-nums px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600">
-                          {t.count}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </nav>
+          <div className="md:hidden border-t border-slate-100 px-4 py-2 flex items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-2 min-w-0 text-xs font-semibold text-slate-800">
+              <activeTabItem.icon className="w-4 h-4 text-indigo-600 shrink-0" />
+              <span className="truncate">{activeTabItem.label}</span>
+              {activeTabItem.count !== null && activeTabItem.count !== undefined && (
+                <span className="text-[11px] tabular-nums px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600">
+                  {activeTabItem.count}
+                </span>
+              )}
             </div>
-
-            <div className="md:hidden border-t border-slate-100 px-4 py-2 flex items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-2 min-w-0 text-xs font-semibold text-slate-800">
-                <activeTabItem.icon className="w-4 h-4 text-indigo-600 shrink-0" />
-                <span className="truncate">{activeTabItem.label}</span>
-                {activeTabItem.count !== null && activeTabItem.count !== undefined && (
-                  <span className="text-[11px] tabular-nums px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600">
-                    {activeTabItem.count}
-                  </span>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(true)}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-700 shrink-0"
-              >
-                <span>{isAm ? "ክፍል ቀይር" : "Sections"}</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-700 shrink-0"
+            >
+              <span>{isAm ? "ክፍል ቀይር" : "Sections"}</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         )}
       </header>
 
@@ -494,7 +551,7 @@ export default function AdminPanel({
                     key={t.id}
                     type="button"
                     onClick={() => {
-                      setTab(t.id);
+                      selectTab(t.id);
                       setMobileMenuOpen(false);
                     }}
                     className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl border text-sm font-medium transition text-left ${
@@ -559,8 +616,25 @@ export default function AdminPanel({
                 }`}
               >
                 <ArrowLeft className="w-4 h-4" />
-                <span>{isAm ? "ወደ SkillVolt ተመለስ" : "Back to SkillVolt"}</span>
+                <span>{isAm ? "ወደ SkillVolt ተመለስ" : "Back to Learner Site"}</span>
               </button>
+              {onOpenDashboard && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenDashboard();
+                  }}
+                  className={`w-full inline-flex items-center justify-center gap-2 text-sm font-medium px-4 py-2.5 rounded-2xl border transition ${
+                    isDark
+                      ? "border-[#2e2e2e] bg-[#1c1c1c] text-zinc-100 hover:bg-[#242424]"
+                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  <LayoutDashboard className="w-4 h-4" />
+                  <span>{isAm ? "የተማሪ ዳሽቦርድ" : "Learner Dashboard"}</span>
+                </button>
+              )}
               {user && (
                 <button
                   type="button"
@@ -660,10 +734,116 @@ export default function AdminPanel({
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 overflow-x-hidden">
-      {renderShellHeader(true)}
+    <div className="min-h-screen bg-slate-50 flex overflow-x-hidden">
+      {/* Persistent Dark-Slate Desktop Operations Sidebar */}
+      <aside className="hidden md:flex md:w-64 lg:w-68 shrink-0 flex-col bg-[#0F172A] text-slate-100 border-r border-slate-800 sticky top-0 h-screen">
+        <div className="px-4 h-16 border-b border-slate-800 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-indigo-500 text-white inline-flex items-center justify-center shadow-xs shrink-0">
+              <Shield className="w-5 h-5" />
+            </span>
+            <div className="min-w-0">
+              <div className="font-bold text-sm text-white truncate">
+                {isAm ? "የአስተዳዳሪ ማዕከል" : "SkillVolt Admin"}
+              </div>
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-indigo-500/20 border border-indigo-400/30 text-[10px] font-bold uppercase tracking-wider text-indigo-200">
+                {isAm ? "አስተዳዳር" : "ADMIN CONSOLE"}
+              </span>
+            </div>
+          </div>
+        </div>
 
-      <main className="w-full px-4 sm:px-6 lg:px-8 py-5 sm:py-7 space-y-6">
+        <nav aria-label="Admin sidebar navigation" className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+          {navGroups.map((group) => (
+            <div key={group.id} className="space-y-1">
+              <div className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                {group.title}
+              </div>
+              {group.items.map((item) => {
+                const active = tab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => selectTab(item.id)}
+                    className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition text-left ${
+                      active
+                        ? "bg-indigo-600 text-white shadow-xs"
+                        : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <item.icon className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {item.count !== null && item.count !== undefined && (
+                      <span
+                        className={`text-[11px] tabular-nums px-2 py-0.5 rounded-full font-semibold shrink-0 ${
+                          active
+                            ? "bg-white/20 text-white"
+                            : item.urgentCount > 0
+                              ? "bg-amber-500/20 text-amber-200 border border-amber-400/30"
+                              : "bg-slate-800 text-slate-300"
+                        }`}
+                      >
+                        {item.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
+
+        <div className="p-3 border-t border-slate-800 space-y-2 bg-[#0B1220]">
+          <div className="px-2.5 py-2 rounded-xl bg-slate-800/70 border border-slate-700/70">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-white truncate">{user.email}</div>
+                <div className="text-[11px] text-slate-400">
+                  {isAm ? "አስተዳዳሪ መለያ" : "Administrator"}
+                </div>
+              </div>
+              <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-1.5">
+            <button
+              type="button"
+              onClick={onBackHome}
+              className="w-full inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-slate-200 hover:bg-slate-800 transition"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>{isAm ? "ወደ ዋናው ገጽ" : "Learner Site"}</span>
+            </button>
+            {onOpenDashboard && (
+              <button
+                type="button"
+                onClick={onOpenDashboard}
+                className="w-full inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-slate-200 hover:bg-slate-800 transition"
+              >
+                <LayoutDashboard className="w-3.5 h-3.5" />
+                <span>{isAm ? "የተማሪ ዳሽቦርድ" : "Learner View"}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="w-full inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-rose-300 hover:bg-rose-500/15 transition"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>{isAm ? "ውጣ" : "Sign out"}</span>
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <div className="flex-1 min-w-0 flex flex-col">
+        {renderShellHeader(true)}
+
+        <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-5">
         {error && tab !== "analytics" && (
           <div className="bg-rose-50 border border-rose-200 text-rose-800 text-sm rounded-xl px-4 py-3">
             {error}
@@ -791,46 +971,129 @@ export default function AdminPanel({
                           {msg.message}
                         </p>
 
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                          <a
-                            href={`mailto:${msg.email}?subject=${encodeURIComponent(`Re: ${msg.subject}`)}`}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition"
-                          >
-                            <Mail className="w-3.5 h-3.5" />
-                            <span>{isAm ? "በኢሜይል መልስ" : "Reply via Email"}</span>
-                          </a>
+                        {msg.admin_reply && (
+                          <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 text-xs text-slate-800 space-y-1">
+                            <div className="flex flex-wrap items-center justify-between gap-2 font-semibold text-indigo-800">
+                              <span>{isAm ? "የተላከ የቡድን መልስ" : "Sent Admin Reply"}</span>
+                              {msg.replied_at && (
+                                <span className="font-normal text-indigo-600">
+                                  {new Date(msg.replied_at).toLocaleString()}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-sm text-slate-800 break-words leading-relaxed">
+                              {msg.admin_reply}
+                            </p>
+                          </div>
+                        )}
 
-                          <div className="flex flex-wrap items-center gap-2">
-                            {msg.status !== "read" && (
-                              <button
-                                type="button"
-                                disabled={busyItemId === msg.id}
-                                onClick={() => updateContactStatus(msg.id, "read")}
-                                className="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 transition disabled:opacity-50"
-                              >
-                                Mark Read
-                              </button>
-                            )}
-                            {msg.status !== "resolved" ? (
-                              <button
-                                type="button"
-                                disabled={busyItemId === msg.id}
-                                onClick={() => updateContactStatus(msg.id, "resolved")}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-xs font-medium text-emerald-700 transition disabled:opacity-50"
-                              >
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                <span>Mark Resolved</span>
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={busyItemId === msg.id}
-                                onClick={() => updateContactStatus(msg.id, "new")}
-                                className="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-600 transition disabled:opacity-50"
-                              >
-                                Reopen
-                              </button>
-                            )}
+                        <div className="space-y-2.5 pt-1">
+                          <label className="block">
+                            <span className="sr-only">
+                              {isAm ? "ለላኪው መልስ ጻፍ" : "Write reply to sender"}
+                            </span>
+                            <textarea
+                              rows={2}
+                              maxLength={2000}
+                              value={contactReplyDrafts[msg.id] || ""}
+                              onChange={(e) =>
+                                setContactReplyDrafts((prev) => ({
+                                  ...prev,
+                                  [msg.id]: e.target.value,
+                                }))
+                              }
+                              placeholder={
+                                msg.account
+                                  ? msg.admin_reply
+                                    ? isAm
+                                      ? "አዲስ መልስ ይጻፉ (ያለፈውን ይተካል)..."
+                                      : "Write a new in-app reply to update the previous team reply..."
+                                    : isAm
+                                      ? "በመተግበሪያ ውስጥ ለተማሪው መልስ ይጻፉ (በDashboard እና Contact ገጽ ላይ ይታያል)..."
+                                      : "Write an in-app reply (shown in this learner's Dashboard & Contact page)..."
+                                  : isAm
+                                    ? "የቡድን መልስ ማስታወሻ ያክሉ (ለማይገቡ እንግዶች በኢሜይልም ይመልሱ)..."
+                                    : "Save a team response note (for public visitors without an account, also follow up via Email Sender)..."
+                              }
+                              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 resize-y"
+                            />
+                          </label>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <a
+                              href={`mailto:${msg.email}?subject=${encodeURIComponent(`Re: ${msg.subject}`)}`}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 transition"
+                            >
+                              <Mail className="w-3.5 h-3.5 text-indigo-600" />
+                              <span>{isAm ? "በኢሜይል ላክ" : "Email Sender"}</span>
+                            </a>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              {msg.status !== "read" && msg.status !== "resolved" && (
+                                <button
+                                  type="button"
+                                  disabled={busyItemId === msg.id}
+                                  onClick={() => updateContactStatus(msg.id, "read")}
+                                  className="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 transition disabled:opacity-50"
+                                >
+                                  Mark Read
+                                </button>
+                              )}
+                              {msg.status !== "resolved" ? (
+                                <button
+                                  type="button"
+                                  disabled={busyItemId === msg.id}
+                                  onClick={() =>
+                                    updateContactStatus(
+                                      msg.id,
+                                      "resolved",
+                                      contactReplyDrafts[msg.id] || ""
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition disabled:opacity-50"
+                                >
+                                  {(contactReplyDrafts[msg.id] || "").trim() ? (
+                                    <>
+                                      <Send className="w-3.5 h-3.5" />
+                                      <span>{isAm ? "መልስ ላክ እና ዝጋ" : "Send Reply & Resolve"}</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <CheckCircle2 className="w-3.5 h-3.5" />
+                                      <span>{isAm ? "ተፈቷል በል" : "Mark Resolved"}</span>
+                                    </>
+                                  )}
+                                </button>
+                              ) : (
+                                <>
+                                  {(contactReplyDrafts[msg.id] || "").trim() && (
+                                    <button
+                                      type="button"
+                                      disabled={busyItemId === msg.id}
+                                      onClick={() =>
+                                        updateContactStatus(
+                                          msg.id,
+                                          "resolved",
+                                          contactReplyDrafts[msg.id] || ""
+                                        )
+                                      }
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition disabled:opacity-50"
+                                    >
+                                      <Send className="w-3.5 h-3.5" />
+                                      <span>{isAm ? "መልስ አዘምን" : "Update Reply"}</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    disabled={busyItemId === msg.id}
+                                    onClick={() => updateContactStatus(msg.id, "new")}
+                                    className="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-600 transition disabled:opacity-50"
+                                  >
+                                    Reopen
+                                  </button>
+                                </>
+                              )}
+                            </div>
                           </div>
                         </div>
                       </article>
@@ -1429,6 +1692,7 @@ export default function AdminPanel({
           </>
         )}
       </main>
+      </div>
     </div>
   );
 }

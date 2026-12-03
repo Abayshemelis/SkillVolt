@@ -206,11 +206,16 @@ export const api = {
     const qs = status ? `?status=${encodeURIComponent(status)}` : "";
     return request(`/admin/contact-messages${qs}`);
   },
-  adminUpdateContactMessage: (messageId, status) =>
-    request(`/admin/contact-messages/${encodeURIComponent(messageId)}`, {
+  adminUpdateContactMessage: (messageId, status, adminReply = null) => {
+    const body = { status };
+    if (adminReply !== null && adminReply !== undefined) {
+      body.admin_reply = adminReply;
+    }
+    return request(`/admin/contact-messages/${encodeURIComponent(messageId)}`, {
       method: "PATCH",
-      body: JSON.stringify({ status }),
-    }),
+      body: JSON.stringify(body),
+    });
+  },
   adminFeedback: ({ rating = "", status = "", category = "" } = {}) => {
     const params = new URLSearchParams();
     if (rating) params.set("rating", rating);
@@ -343,4 +348,5 @@ export const api = {
       body: JSON.stringify(payload),
       skipUnauthorizedHandler: true,
     }),
+  getMyContactMessages: () => request("/contact/my-messages"),
 };

@@ -31,6 +31,7 @@ export default function AboutPage({
   onNavigate,
   onStartLearning,
   onOpenFeedback = null,
+  onOpenAdminSection = null,
   user = null,
   theme = "light",
   onToggleTheme,
@@ -121,6 +122,7 @@ export default function AboutPage({
         languages={languages}
         onNavigate={onNavigate}
         onStartLearning={onStartLearning}
+        onOpenAdminSection={onOpenAdminSection}
         user={user}
         theme={theme}
         onToggleTheme={onToggleTheme}
@@ -348,6 +350,8 @@ export default function AboutPage({
         onNavigate={onNavigate}
         onStartLearning={onStartLearning}
         onOpenFeedback={onOpenFeedback}
+        onOpenAdminSection={onOpenAdminSection}
+        user={user}
         contactInfo={contactInfo}
       />
     </div>
