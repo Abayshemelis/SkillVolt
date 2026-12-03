@@ -18,6 +18,7 @@ import {
   Zap,
 } from "lucide-react";
 import { api } from "../services/api";
+import NotificationBell from "./NotificationBell";
 import ThemeToggle from "./ThemeToggle";
 
 function formatFriendlyDate(isoStr) {
@@ -202,10 +203,31 @@ export default function Dashboard({
               <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
             </button>
             {onToggleTheme && <ThemeToggle theme={theme} onToggle={onToggleTheme} />}
+            <NotificationBell
+              user={user || data?.user}
+              language={language}
+              theme={theme}
+              onSelectNotification={(item) => {
+                if (isAdmin && onOpenAdmin) {
+                  onOpenAdmin(item?.target_section || "analytics");
+                  return;
+                }
+                loadDashboard();
+                const targetId =
+                  item?.target_section === "contact_replies"
+                    ? "dashboard-contact-replies"
+                    : "dashboard-feedback-replies";
+                setTimeout(() => {
+                  document
+                    .getElementById(targetId)
+                    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }, 120);
+              }}
+            />
             {isAdmin && onOpenAdmin && (
               <button
                 type="button"
-                onClick={onOpenAdmin}
+                onClick={() => onOpenAdmin("analytics")}
                 className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-xs sm:text-sm font-semibold text-indigo-700 transition"
               >
                 <Shield className="w-4 h-4 text-indigo-600" />
@@ -544,7 +566,7 @@ export default function Dashboard({
                   </div>
                   <button
                     type="button"
-                    onClick={onOpenAdmin}
+                    onClick={() => onOpenAdmin("analytics")}
                     className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 rounded-lg transition"
                   >
                     <span>{isAm ? "ወደ አስተዳዳሪ ማዕከል" : "Open Admin Console"}</span>
@@ -884,7 +906,7 @@ export default function Dashboard({
 
               {/* Your Feedback & Team Replies */}
               {!isAdmin && myFeedback.length > 0 && (
-                <section className="px-5 sm:px-7 py-6 space-y-4">
+                <section id="dashboard-feedback-replies" className="px-5 sm:px-7 py-6 space-y-4">
                   <div className="flex items-center justify-between gap-3">
                     <h2 className="text-base font-semibold text-slate-900">
                       {isAm ? "የእርስዎ ግብረመልስ እና የቡድን መልሶች" : "Your Feedback & Team Replies"}
@@ -966,7 +988,7 @@ export default function Dashboard({
 
               {/* Your Contact Inquiries & Team Replies */}
               {!isAdmin && myContactMessages.length > 0 && (
-                <section className="px-5 sm:px-7 py-6 space-y-4">
+                <section id="dashboard-contact-replies" className="px-5 sm:px-7 py-6 space-y-4">
                   <div className="flex items-center justify-between gap-3">
                     <h2 className="text-base font-semibold text-slate-900">
                       {isAm ? "የእውቂያ መልዕክቶች እና የቡድን መልሶች" : "Your Contact Inquiries & Team Replies"}

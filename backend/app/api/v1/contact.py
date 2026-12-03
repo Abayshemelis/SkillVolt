@@ -5,7 +5,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
@@ -20,6 +20,7 @@ from app.core.security import rate_limiter
 from app.db.database import get_db
 from app.db.models import ContactMessage, User
 from app.schemas import ContactMessageRequest, ContactSubmissionResponse
+from app.services.notification_service import notify_admin, notify_learner_reply
 
 router = APIRouter(tags=["Contact"])
 
@@ -70,6 +71,7 @@ def get_public_contact_info():
 def submit_contact_message(
     payload: ContactMessageRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     credentials=Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ):
@@ -135,6 +137,17 @@ def submit_contact_message(
         status="new",
     )
     db.add(record)
+    db.flush()
+    notify_admin(
+        db,
+        kind="contact_submitted",
+        title=f"New Contact: {record.subject}",
+        body=f"From {record.full_name} ({record.email}): {record.message}",
+        target_section="inbox",
+        reference_id=record.id,
+        background_tasks=background_tasks,
+        settings=settings,
+    )
     db.commit()
     db.refresh(record)
 
@@ -268,6 +281,16 @@ def update_contact_message_status(
     if payload.admin_reply is not None:
         record.admin_reply = payload.admin_reply
         record.replied_at = datetime.now(timezone.utc)
+        if record.user_id:
+            notify_learner_reply(
+                db,
+                recipient_user_id=record.user_id,
+                kind="contact_replied",
+                title=f"SkillVolt Team replied: {record.subject}",
+                body=payload.admin_reply,
+                target_section="contact_replies",
+                reference_id=record.id,
+            )
     db.commit()
     return {
         "id": record.id,

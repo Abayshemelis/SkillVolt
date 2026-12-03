@@ -15,6 +15,7 @@ import {
   Zap,
 } from "lucide-react";
 import { getTranslations } from "../i18n/translations";
+import NotificationBell from "./NotificationBell";
 import ThemeToggle from "./ThemeToggle";
 
 const FALLBACK_LANGUAGES = [
@@ -254,6 +255,27 @@ export default function PublicNavbar({
 
             {onToggleTheme && (
               <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+            )}
+
+            {user && (
+              <NotificationBell
+                user={user}
+                language={language}
+                theme={theme}
+                onSelectNotification={(item) => {
+                  if (user?.role === "admin") {
+                    onOpenAdminSection
+                      ? onOpenAdminSection(item?.target_section || "analytics")
+                      : handleNav("admin");
+                    return;
+                  }
+                  if (item?.target_section === "contact_replies") {
+                    handleNav("contact");
+                  } else {
+                    handleNav("dashboard");
+                  }
+                }}
+              />
             )}
 
             {user ? (

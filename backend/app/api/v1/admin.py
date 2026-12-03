@@ -20,6 +20,7 @@ from app.db.models import (
     User,
 )
 from app.services.languages import LANGUAGES, get_language
+from app.services.notification_service import notify_learner_reply
 
 router = APIRouter(prefix="/admin", tags=["Administration"])
 
@@ -358,7 +359,7 @@ def list_learner_feedback(
 def update_feedback_status(
     feedback_id: str,
     payload: FeedbackStatusUpdateRequest,
-    _admin: User = Depends(require_admin),
+    admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
     """Mark learner feedback as reviewed, attach an admin response, or reopen as new."""
@@ -372,6 +373,16 @@ def update_feedback_status(
     if payload.admin_reply is not None:
         record.admin_reply = payload.admin_reply
         record.replied_at = datetime.now(timezone.utc)
+        if record.user_id and record.user_id != admin.id:
+            notify_learner_reply(
+                db,
+                recipient_user_id=record.user_id,
+                kind="feedback_replied",
+                title="SkillVolt Team replied to your feedback",
+                body=payload.admin_reply,
+                target_section="feedback_replies",
+                reference_id=record.id,
+            )
     db.commit()
     return {
         "id": record.id,
@@ -395,6 +406,8 @@ def service_monitoring(
             "environment": settings.environment,
             "ai_provider_configured": bool(settings.effective_api_key),
             "google_oauth_configured": settings.google_oauth_configured,
+            "telegram_alerts_configured": settings.telegram_alerts_configured,
+            "email_alerts_configured": settings.email_alerts_configured,
             "database_backend": (
                 "postgresql" if settings.database_url.startswith("postgresql") else "sqlite"
             ),

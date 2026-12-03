@@ -49,6 +49,13 @@ class Settings(BaseSettings):
     admin_google_sub: str = ""
     admin_password: str = ""  # Legacy field retained only for env backwards compatibility
 
+    # Optional external admin alert channels (Telegram Bot API + Resend HTTP Email API)
+    telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
+    resend_api_key: str = ""
+    resend_from_email: str = "SkillVolt Alerts <onboarding@resend.dev>"
+    alert_email_to: str = ""
+
     # Google OAuth 2.0 / OpenID Connect configuration
     google_client_id: str = ""
     google_client_secret: str = ""
@@ -100,6 +107,18 @@ class Settings(BaseSettings):
     @property
     def effective_frontend_url(self) -> str:
         return (self.frontend_url or "").strip().rstrip("/")
+
+    @property
+    def telegram_alerts_configured(self) -> bool:
+        return bool(self.telegram_bot_token.strip() and self.telegram_chat_id.strip())
+
+    @property
+    def effective_alert_email_to(self) -> str:
+        return (self.alert_email_to or self.admin_email or "").strip()
+
+    @property
+    def email_alerts_configured(self) -> bool:
+        return bool(self.resend_api_key.strip() and self.effective_alert_email_to)
 
     def cookie_secure_for_request(self, is_https: bool = False) -> bool:
         if self.session_cookie_secure is not None:

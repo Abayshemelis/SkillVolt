@@ -2,7 +2,7 @@
 
 import json
 from typing import Optional
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.api.v1.deps import get_current_user
@@ -13,6 +13,7 @@ from app.db.models import Conversation, FeedbackRecord, Message, User
 from app.schemas import AIResponseSchema, ChatRequest, FeedbackRequest, TTSRequest
 from app.services.ai_engine import TeachingRequest, teaching_engine
 from app.services.analytics_service import record_event
+from app.services.notification_service import notify_admin
 from app.services.speech_service import (
     get_speech_capabilities,
     server_asr_supports,
@@ -266,6 +267,37 @@ async def submit_image_question(
     return AIResponseSchema(**data)
 
 
+_FEEDBACK_LABELS = {
+    "ai_answer": "AI Answer",
+    "language_quality": "Language Quality",
+    "topic_request": "Topic Request",
+    "bug_report": "Bug Report",
+    "suggestion": "Suggestion",
+}
+
+
+def _emit_feedback_admin_alert(
+    db: Session,
+    *,
+    record: FeedbackRecord,
+    learner: User,
+    comment: Optional[str],
+    background_tasks: BackgroundTasks,
+) -> None:
+    cat_label = _FEEDBACK_LABELS.get(record.category, "Feedback")
+    sender = learner.full_name or learner.email
+    summary = f"{sender} rated {record.rating}" + (f": {comment}" if comment else "")
+    notify_admin(
+        db,
+        kind="feedback_submitted",
+        title=f"New Feedback ({cat_label})",
+        body=summary,
+        target_section="feedback",
+        reference_id=record.id,
+        background_tasks=background_tasks,
+    )
+
+
 @router.post(
     "/feedback",
     status_code=status.HTTP_201_CREATED,
@@ -273,6 +305,7 @@ async def submit_image_question(
 )
 def submit_feedback(
     payload: FeedbackRequest,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -311,11 +344,20 @@ def submit_feedback(
             .first()
         )
     if existing is not None:
+        had_comment = bool(existing.comment)
         existing.rating = payload.rating
         if comment:
             existing.comment = comment
         existing.category = "ai_answer"
         existing.status = "new"
+        if comment and not had_comment:
+            _emit_feedback_admin_alert(
+                db,
+                record=existing,
+                learner=current_user,
+                comment=comment,
+                background_tasks=background_tasks,
+            )
         db.commit()
         return {"status": "recorded", "id": existing.id, "category": existing.category}
 
@@ -329,6 +371,14 @@ def submit_feedback(
         status="new",
     )
     db.add(record)
+    db.flush()
+    _emit_feedback_admin_alert(
+        db,
+        record=record,
+        learner=current_user,
+        comment=comment,
+        background_tasks=background_tasks,
+    )
     db.commit()
     return {"status": "recorded", "id": record.id, "category": record.category}
 

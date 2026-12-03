@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { api } from "../services/api";
 import AnalyticsDashboard from "./AnalyticsDashboard";
+import NotificationBell from "./NotificationBell";
 import ThemeToggle from "./ThemeToggle";
 
 const FEEDBACK_CATEGORY_LABELS = {
@@ -420,6 +421,28 @@ export default function AdminPanel({
               </span>
             )}
             {onToggleTheme && <ThemeToggle theme={theme} onToggle={onToggleTheme} />}
+            {showTabs && (
+              <NotificationBell
+                user={user}
+                language={language}
+                theme={theme}
+                onSelectNotification={(item) => {
+                  const validTabs = new Set([
+                    "analytics",
+                    "inbox",
+                    "feedback",
+                    "users",
+                    "languages",
+                    "resources",
+                    "monitoring",
+                  ]);
+                  if (item?.target_section && validTabs.has(item.target_section)) {
+                    selectTab(item.target_section);
+                    loadAll();
+                  }
+                }}
+              />
+            )}
             {user && !showTabs && (
               <button
                 type="button"
@@ -1714,6 +1737,36 @@ export default function AdminPanel({
                       <dt className="text-slate-500">Application Version</dt>
                       <dd className="font-medium tabular-nums text-slate-900">
                         v{monitoring.service.version}
+                      </dd>
+                    </div>
+                    <div className="py-2.5 flex items-center justify-between gap-2">
+                      <dt className="text-slate-500">Telegram Alerts</dt>
+                      <dd className="inline-flex items-center gap-1.5 font-medium text-slate-900">
+                        <span
+                          className={`w-2 h-2 rounded-full ${
+                            monitoring.service.telegram_alerts_configured
+                              ? "bg-emerald-500"
+                              : "bg-slate-300"
+                          }`}
+                        />
+                        {monitoring.service.telegram_alerts_configured
+                          ? "Connected"
+                          : "Off-site push unset"}
+                      </dd>
+                    </div>
+                    <div className="py-2.5 flex items-center justify-between gap-2">
+                      <dt className="text-slate-500">Email Alerts (Resend)</dt>
+                      <dd className="inline-flex items-center gap-1.5 font-medium text-slate-900">
+                        <span
+                          className={`w-2 h-2 rounded-full ${
+                            monitoring.service.email_alerts_configured
+                              ? "bg-emerald-500"
+                              : "bg-slate-300"
+                          }`}
+                        />
+                        {monitoring.service.email_alerts_configured
+                          ? "Connected"
+                          : "Off-site push unset"}
                       </dd>
                     </div>
                   </dl>

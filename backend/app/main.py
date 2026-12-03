@@ -11,7 +11,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api.v1 import admin, analytics, assistant, auth, contact, conversations, dashboard, languages, learning, users
+from app.api.v1 import (
+    admin,
+    analytics,
+    assistant,
+    auth,
+    contact,
+    conversations,
+    dashboard,
+    languages,
+    learning,
+    notifications,
+    users,
+)
 from app.core.config import Settings, get_settings
 from app.db.database import init_db
 
@@ -306,6 +318,7 @@ def create_app() -> FastAPI:
     app.include_router(admin.router, prefix=prefix)
     app.include_router(analytics.router, prefix=prefix)
     app.include_router(contact.router, prefix=prefix)
+    app.include_router(notifications.router, prefix=prefix)
 
     @app.get("/health")
     def health_check():

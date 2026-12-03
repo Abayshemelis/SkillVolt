@@ -11,6 +11,7 @@ MIGRATION_002_FEEDBACK_USER_AND_STATUS = "002_feedback_user_and_status"
 MIGRATION_003_FEEDBACK_CATEGORY = "003_feedback_category"
 MIGRATION_004_FEEDBACK_ADMIN_REPLY = "004_feedback_admin_reply"
 MIGRATION_005_CONTACT_ADMIN_REPLY = "005_contact_admin_reply"
+MIGRATION_006_NOTIFICATIONS_TABLE = "006_notifications_table"
 
 
 def _migration_applied(engine: Engine, version: str) -> bool:
@@ -257,4 +258,7 @@ def run_migrations(engine: Engine) -> None:
     if not _migration_applied(engine, MIGRATION_005_CONTACT_ADMIN_REPLY):
         _migrate_contact_admin_reply(engine)
         _record_migration(engine, MIGRATION_005_CONTACT_ADMIN_REPLY)
+
+    if not _migration_applied(engine, MIGRATION_006_NOTIFICATIONS_TABLE):
+        _record_migration(engine, MIGRATION_006_NOTIFICATIONS_TABLE)
 

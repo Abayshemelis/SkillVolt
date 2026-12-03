@@ -624,7 +624,7 @@ export default function App() {
             onBackHome={() => setView("landing")}
             onOpenLearn={handleStartLearning}
             onOpenTopics={() => setView("topics")}
-            onOpenAdmin={() => openAdminSection("analytics")}
+            onOpenAdmin={(sectionId) => openAdminSection(sectionId || "analytics")}
             onResumeConversation={handleResumeConversation}
             onLogout={handleLogout}
             user={user}

@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
@@ -30,6 +30,7 @@ from app.db.database import get_db
 from app.db.models import AuthSession, User, UserPreference
 from app.schemas import SessionStatusResponse, UserResponse
 from app.services.analytics_service import end_session, record_event
+from app.services.notification_service import notify_admin
 from app.services.google_auth import (
     build_google_authorize_url,
     build_pkce_pair,
@@ -227,6 +228,7 @@ def google_login_start(
 @router.get("/auth/google/callback")
 async def google_login_callback(
     request: Request,
+    background_tasks: BackgroundTasks,
     code: Optional[str] = Query(default=None),
     state: Optional[str] = Query(default=None),
     error: Optional[str] = Query(default=None),
@@ -301,6 +303,17 @@ async def google_login_callback(
         metadata={"role": user.role, "provider": "google"},
         commit=False,
     )
+    if created and user.role != "admin":
+        notify_admin(
+            db,
+            kind="user_registered",
+            title=f"New Learner Joined: {user.full_name or user.email}",
+            body=f"{user.email} signed up for SkillVolt with Google Sign-In.",
+            target_section="users",
+            reference_id=user.id,
+            background_tasks=background_tasks,
+            settings=settings,
+        )
 
     # Send configured admins directly to /admin unless they targeted a specific tool like /learn or /topics
     target_next = "/admin" if (user.role == "admin" and safe_next in {"/dashboard", "/"}) else safe_next

@@ -1637,6 +1637,21 @@ def test_google_oauth_pkce_flow_sessions_isolation_csrf_and_revocation(client: T
         assert sess1_again.json()["user"]["email"] == "abebe.new@gmail.com"
         csrf_1_new = c1.cookies.get(test_settings.csrf_cookie_name)
 
+        # Returning sign-in does NOT duplicate the new-user registration notification
+        from app.db.models import Notification
+
+        db = SessionLocal()
+        signup_notifs = (
+            db.query(Notification)
+            .filter(
+                Notification.kind == "user_registered",
+                Notification.reference_id == user1_id,
+            )
+            .count()
+        )
+        db.close()
+        assert signup_notifs == 1
+
         # Logout revokes session server-side AND invalidates any replayed old cookie
         logout_res = c1.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf_1_new})
         assert logout_res.status_code == 200
@@ -2434,3 +2449,175 @@ def test_seo_security_audit_controls(client: TestClient, monkeypatch):
             home_html = prod_client.get("/").text
             assert '<link rel="canonical" href="https://skillvolt-1.onrender.com/" />' in home_html
             assert '<meta name="google-site-verification" content="example-gsc-token-from-env" />' in home_html
+
+
+def test_notifications_bell_triggers_isolation_and_telegram_email_alerts(client: TestClient, monkeypatch):
+    import httpx
+    from app.api.v1 import contact as contact_api
+    from app.core.config import Settings
+    from app.services import notification_service
+
+    # 1. Unauthenticated callers cannot read or clear notifications
+    assert client.get("/api/v1/notifications").status_code == 401
+    assert client.post("/api/v1/notifications/read-all").status_code == 401
+
+    learner_a_headers, learner_a = _create_google_session_headers(
+        "notif_learner_a@gmail.com",
+        role="learner",
+        google_sub="sub-notif-a",
+        full_name="Mekdes Hailu",
+    )
+    learner_b_headers, _learner_b = _create_google_session_headers(
+        "notif_learner_b@gmail.com",
+        role="learner",
+        google_sub="sub-notif-b",
+        full_name="Dawit Tesfaye",
+    )
+    admin_headers, _admin = _create_google_session_headers(
+        "notif_admin@gmail.com",
+        role="admin",
+        google_sub="sub-notif-admin",
+        full_name="SkillVolt Admin",
+    )
+
+    sent_requests = []
+
+    def fake_httpx_post(url, **kwargs):
+        sent_requests.append({"url": url, "json": kwargs.get("json"), "headers": kwargs.get("headers")})
+        return httpx.Response(200, json={"ok": True, "id": "ext-msg-1"}, request=httpx.Request("POST", url))
+
+    alert_settings = Settings(
+        database_url="sqlite:///./test_skillvolt.db",
+        secret_key="test-secret-key-notifications",
+        admin_email="ops@skillvolt.org",
+        frontend_url="https://skillvolt.onrender.com",
+        telegram_bot_token="123456:telegram-secret-token",
+        telegram_chat_id="-100998877",
+        resend_api_key="re_test_secret_key",
+        alert_email_to="alerts@skillvolt.org",
+    )
+    monkeypatch.setattr(httpx, "post", fake_httpx_post)
+    monkeypatch.setattr(contact_api, "get_settings", lambda: alert_settings)
+    monkeypatch.setattr(notification_service, "get_settings", lambda: alert_settings)
+
+    # 2. Signed-in learner sends Contact inquiry -> triggers admin bell alert + Telegram + Resend email (HTML-escaped)
+    c_res = client.post(
+        "/api/v1/contact",
+        headers=learner_a_headers,
+        json={
+            "full_name": "Mekdes Hailu",
+            "email": "notif_learner_a@gmail.com",
+            "subject": "Audio playback issue <script>alert(1)</script>",
+            "message": "Voice playback stops mid-sentence on Android.",
+            "website": "",
+        },
+    )
+    assert c_res.status_code == 201
+    contact_id = c_res.json()["id"]
+
+    # Verify Telegram Bot API & Resend API received safe payloads
+    tg_calls = [r for r in sent_requests if "api.telegram.org" in r["url"]]
+    resend_calls = [r for r in sent_requests if "api.resend.com/emails" in r["url"]]
+    assert len(tg_calls) == 1
+    assert tg_calls[0]["url"].endswith("/bot123456:telegram-secret-token/sendMessage")
+    assert tg_calls[0]["json"]["chat_id"] == "-100998877"
+    assert "Audio playback issue" in tg_calls[0]["json"]["text"]
+
+    assert len(resend_calls) == 1
+    assert resend_calls[0]["headers"]["Authorization"] == "Bearer re_test_secret_key"
+    assert resend_calls[0]["json"]["to"] == ["alerts@skillvolt.org"]
+    assert "<script>" not in resend_calls[0]["json"]["html"]
+    assert "&lt;script&gt;" in resend_calls[0]["json"]["html"]
+
+    # 3. Signed-in learner submits general feedback -> triggers admin feedback notification + external alerts
+    f_res = client.post(
+        "/api/v1/assistant/feedback",
+        headers=learner_a_headers,
+        json={
+            "category": "bug_report",
+            "rating": "not_helpful",
+            "comment": "Sidebar overlap on narrow phones.",
+        },
+    )
+    assert f_res.status_code == 201
+    feedback_id = f_res.json()["id"]
+
+    # Admin sees both unread admin notifications
+    admin_feed = client.get("/api/v1/notifications", headers=admin_headers)
+    assert admin_feed.status_code == 200
+    admin_payload = admin_feed.json()
+    assert admin_payload["unread_count"] == 2
+    kinds = {n["kind"] for n in admin_payload["notifications"]}
+    assert kinds == {"contact_submitted", "feedback_submitted"}
+
+    first_admin_notif_id = admin_payload["notifications"][0]["id"]
+    # Learner cannot read-mark an admin notification (403 Forbidden)
+    assert (
+        client.patch(
+            f"/api/v1/notifications/{first_admin_notif_id}/read",
+            headers=learner_a_headers,
+        ).status_code
+        == 403
+    )
+
+    # Admin marks one read, then marks all read
+    mark_one = client.patch(
+        f"/api/v1/notifications/{first_admin_notif_id}/read",
+        headers=admin_headers,
+    )
+    assert mark_one.status_code == 200
+    assert mark_one.json()["is_read"] is True
+    assert client.get("/api/v1/notifications", headers=admin_headers).json()["unread_count"] == 1
+    assert client.post("/api/v1/notifications/read-all", headers=admin_headers).status_code == 200
+    assert client.get("/api/v1/notifications", headers=admin_headers).json()["unread_count"] == 0
+
+    # 4. Admin replies to Learner A's contact & feedback -> Learner A gets isolated notifications, Learner B gets NONE
+    assert (
+        client.patch(
+            f"/api/v1/admin/contact-messages/{contact_id}",
+            headers=admin_headers,
+            json={"status": "resolved", "admin_reply": "Fixed Android audio chunking!"},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.patch(
+            f"/api/v1/admin/feedback/{feedback_id}",
+            headers=admin_headers,
+            json={"status": "reviewed", "admin_reply": "Thank you, drawer layout updated!"},
+        ).status_code
+        == 200
+    )
+
+    learner_a_feed = client.get("/api/v1/notifications", headers=learner_a_headers).json()
+    assert learner_a_feed["unread_count"] == 2
+    assert {n["kind"] for n in learner_a_feed["notifications"]} == {
+        "contact_replied",
+        "feedback_replied",
+    }
+
+    learner_b_feed = client.get("/api/v1/notifications", headers=learner_b_headers).json()
+    assert learner_b_feed["unread_count"] == 0
+    assert learner_b_feed["notifications"] == []
+
+    # Learner B cannot mark Learner A's notification read
+    a_notif_id = learner_a_feed["notifications"][0]["id"]
+    assert (
+        client.patch(
+            f"/api/v1/notifications/{a_notif_id}/read",
+            headers=learner_b_headers,
+        ).status_code
+        == 403
+    )
+
+    # Non-sensitive monitoring exposes booleans without secrets
+    from app.api.v1 import admin as admin_api
+
+    monkeypatch.setattr(admin_api, "get_settings", lambda: alert_settings)
+    mon = client.get("/api/v1/admin/monitoring", headers=admin_headers)
+    assert mon.status_code == 200
+    mon_json = mon.json()
+    assert mon_json["service"]["telegram_alerts_configured"] is True
+    assert mon_json["service"]["email_alerts_configured"] is True
+    assert "telegram-secret-token" not in mon.text
+    assert "re_test_secret_key" not in mon.text

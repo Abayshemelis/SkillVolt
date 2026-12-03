@@ -349,4 +349,11 @@ export const api = {
       skipUnauthorizedHandler: true,
     }),
   getMyContactMessages: () => request("/contact/my-messages"),
+  getNotifications: () => request("/notifications"),
+  markNotificationRead: (notificationId) =>
+    request(`/notifications/${encodeURIComponent(notificationId)}/read`, {
+      method: "PATCH",
+    }),
+  markAllNotificationsRead: () =>
+    request("/notifications/read-all", { method: "POST" }),
 };
