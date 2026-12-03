@@ -245,6 +245,7 @@ export default function TopicsAndQuizzes({
           })
         }
         onStartLearning={() => onAskTopicQuestion?.("", language)}
+        onOpenFeedback={onOpenFeedback}
         contactInfo={contactInfo}
       />
     </div>

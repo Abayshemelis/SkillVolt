@@ -47,6 +47,7 @@ export default function LandingPage({
   onOpenTopics,
   onOpenDashboard,
   onOpenAdmin,
+  onOpenFeedback = null,
   languages,
   contactInfo = null,
   user,
@@ -236,6 +237,7 @@ export default function LandingPage({
         language={language}
         onNavigate={navigateView}
         onStartLearning={onStartLearning}
+        onOpenFeedback={onOpenFeedback}
         contactInfo={contactInfo}
       />
     </div>

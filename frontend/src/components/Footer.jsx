@@ -5,6 +5,7 @@ export default function Footer({
   language = "en",
   onNavigate,
   onStartLearning,
+  onOpenFeedback = null,
   contactInfo = null,
   fullWidth = false,
 }) {
@@ -110,6 +111,17 @@ export default function Footer({
                   {isAm ? "ባህሪያት" : "Features"}
                 </a>
               </li>
+              {onOpenFeedback && (
+                <li>
+                  <button
+                    type="button"
+                    onClick={onOpenFeedback}
+                    className={linkClass}
+                  >
+                    {isAm ? "ግብረመልስ" : "Feedback"}
+                  </button>
+                </li>
+              )}
             </ul>
           </nav>
 
@@ -222,20 +234,32 @@ export default function Footer({
               <div className="space-y-2.5 text-sm text-slate-600">
                 <p className="leading-relaxed">
                   {isAm
-                    ? "ጥያቄ ወይም አስተያየት ካለዎት በቀጥታ መልእክት ይላኩልን።"
-                    : "Questions or feedback? Reach the SkillVolt team directly."}
+                    ? "ጥያቄ ወይም የድጋፍ እርዳታ ካስፈለገዎት ለቡድናችን በቀጥታ መልእክት ይላኩ።"
+                    : "Questions, support, or partnerships? Reach the SkillVolt team directly."}
                 </p>
-                <a
-                  href="/contact"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onNavigate("contact");
-                  }}
-                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-indigo-600 hover:text-indigo-700 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 rounded"
-                >
-                  <span>{isAm ? "መልእክት ይላኩ" : "Open Contact Form"}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </a>
+                <div className="flex flex-col items-start gap-2">
+                  <a
+                    href="/contact"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onNavigate("contact");
+                    }}
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-indigo-600 hover:text-indigo-700 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 rounded"
+                  >
+                    <span>{isAm ? "መልእክት ይላኩ" : "Open Contact Form"}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </a>
+                  {onOpenFeedback && (
+                    <button
+                      type="button"
+                      onClick={onOpenFeedback}
+                      className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-700 hover:text-indigo-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 rounded"
+                    >
+                      <span>{isAm ? "ግብረመልስ ይስጡ" : "Share Learning Feedback"}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -265,6 +289,15 @@ export default function Footer({
             >
               {isAm ? "ያግኙን" : "Contact Us"}
             </a>
+            {onOpenFeedback && (
+              <button
+                type="button"
+                onClick={onOpenFeedback}
+                className="hover:text-indigo-600 transition"
+              >
+                {isAm ? "ግብረመልስ" : "Feedback"}
+              </button>
+            )}
           </div>
         </div>
       </div>

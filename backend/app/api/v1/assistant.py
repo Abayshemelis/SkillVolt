@@ -333,6 +333,57 @@ def submit_feedback(
     return {"status": "recorded", "id": record.id, "category": record.category}
 
 
+@router.get("/feedback")
+def list_my_feedback(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return ONLY the signed-in learner's own feedback submissions and any admin replies."""
+    rows = (
+        db.query(FeedbackRecord)
+        .filter(FeedbackRecord.user_id == current_user.id)
+        .order_by(FeedbackRecord.created_at.desc())
+        .limit(50)
+        .all()
+    )
+    msg_ids = {r.message_id for r in rows if r.message_id}
+    msgs_by_id = (
+        {m.id: m for m in db.query(Message).filter(Message.id.in_(msg_ids)).all()}
+        if msg_ids
+        else {}
+    )
+    conv_ids = {m.conversation_id for m in msgs_by_id.values()}
+    convs_by_id = (
+        {
+            c.id: c
+            for c in db.query(Conversation)
+            .filter(Conversation.id.in_(conv_ids), Conversation.user_id == current_user.id)
+            .all()
+        }
+        if conv_ids
+        else {}
+    )
+
+    items = []
+    for r in rows:
+        ai_msg = msgs_by_id.get(r.message_id) if r.message_id else None
+        conv = convs_by_id.get(ai_msg.conversation_id) if ai_msg else None
+        items.append(
+            {
+                "id": r.id,
+                "category": getattr(r, "category", None) or ("ai_answer" if r.message_id else "suggestion"),
+                "rating": r.rating,
+                "comment": r.comment,
+                "status": r.status or "new",
+                "admin_reply": r.admin_reply,
+                "replied_at": r.replied_at.isoformat() if r.replied_at else None,
+                "created_at": r.created_at.isoformat(),
+                "conversation_title": conv.title if conv else None,
+            }
+        )
+    return {"feedback": items}
+
+
 @router.post("/tts", dependencies=[Depends(enforce_rate_limit)])
 async def text_to_speech(
     payload: TTSRequest,

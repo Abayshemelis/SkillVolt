@@ -16,6 +16,7 @@ import {
   MessageSquare,
   Plus,
   RefreshCw,
+  Send,
   Shield,
   ThumbsDown,
   ThumbsUp,
@@ -85,6 +86,7 @@ export default function AdminPanel({
   const [feedbackCounts, setFeedbackCounts] = useState({ total: 0, helpful: 0, not_helpful: 0, new: 0, reviewed: 0, ai_answer: 0, general: 0 });
   const [feedbackFilter, setFeedbackFilter] = useState("all");
   const [busyItemId, setBusyItemId] = useState(null);
+  const [replyDrafts, setReplyDrafts] = useState({});
   const [newResource, setNewResource] = useState({
     topic_id: "computer-fundamentals",
     title: "",
@@ -203,13 +205,22 @@ export default function AdminPanel({
     }
   };
 
-  const updateFeedbackStatus = async (feedbackId, nextStatus) => {
+  const updateFeedbackStatus = async (feedbackId, nextStatus, replyText = null) => {
     setBusyItemId(feedbackId);
+    setError("");
     try {
-      await api.adminUpdateFeedback(feedbackId, nextStatus);
+      const cleanReply = typeof replyText === "string" ? replyText.trim() : "";
+      await api.adminUpdateFeedback(
+        feedbackId,
+        nextStatus,
+        cleanReply ? cleanReply : null
+      );
       const fbRes = await api.adminFeedback();
       setFeedbackItems(fbRes.feedback || []);
       setFeedbackCounts(fbRes.counts || { total: 0, helpful: 0, not_helpful: 0, new: 0, reviewed: 0, ai_answer: 0, general: 0 });
+      if (cleanReply) {
+        setReplyDrafts((prev) => ({ ...prev, [feedbackId]: "" }));
+      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -961,27 +972,111 @@ export default function AdminPanel({
                           </div>
                         )}
 
-                        <div className="flex justify-end">
-                          {fb.status !== "reviewed" ? (
-                            <button
-                              type="button"
-                              disabled={busyItemId === fb.id}
-                              onClick={() => updateFeedbackStatus(fb.id, "reviewed")}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition disabled:opacity-50"
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>{isAm ? "ተቀብያለሁ" : "Accept & Mark Reviewed"}</span>
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={busyItemId === fb.id}
-                              onClick={() => updateFeedbackStatus(fb.id, "new")}
-                              className="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-600 transition disabled:opacity-50"
-                            >
-                              Reopen
-                            </button>
-                          )}
+                        {fb.admin_reply && (
+                          <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 text-xs text-slate-800 space-y-1">
+                            <div className="flex flex-wrap items-center justify-between gap-2 font-semibold text-indigo-800">
+                              <span>{isAm ? "የተላከ የአስተዳዳሪ መልስ" : "Sent Admin Reply"}</span>
+                              {fb.replied_at && (
+                                <span className="font-normal text-indigo-600">
+                                  {new Date(fb.replied_at).toLocaleString()}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-sm text-slate-800 break-words leading-relaxed">
+                              {fb.admin_reply}
+                            </p>
+                          </div>
+                        )}
+
+                        <div className="space-y-2.5 pt-1">
+                          <label className="block">
+                            <span className="sr-only">
+                              {isAm ? "ለተማሪው መልስ ጻፍ" : "Write reply to learner"}
+                            </span>
+                            <textarea
+                              rows={2}
+                              maxLength={2000}
+                              value={replyDrafts[fb.id] || ""}
+                              onChange={(e) =>
+                                setReplyDrafts((prev) => ({ ...prev, [fb.id]: e.target.value }))
+                              }
+                              placeholder={
+                                fb.admin_reply
+                                  ? isAm
+                                    ? "አዲስ መልስ ይጻፉ (ያለፈውን ይተካል)..."
+                                    : "Write a new reply to update the previous team reply..."
+                                  : isAm
+                                    ? "ለተማሪው አማራጭ መልስ ይጻፉ (በDashboard እና በFeedback መስኮት ውስጥ ይታያል)..."
+                                    : "Write an optional reply to this learner (shown in their Dashboard & Feedback modal)..."
+                              }
+                              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 resize-y"
+                            />
+                          </label>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              {fb.learner?.email && (
+                                <a
+                                  href={`mailto:${encodeURIComponent(fb.learner.email)}?subject=${encodeURIComponent(
+                                    `Re: Your SkillVolt Feedback (${FEEDBACK_CATEGORY_LABELS[fb.category] || fb.category || "Feedback"})`
+                                  )}`}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-600 transition"
+                                >
+                                  <Mail className="w-3.5 h-3.5 text-indigo-600" />
+                                  <span>{isAm ? "በኢሜይል ላክ" : "Email Learner"}</span>
+                                </a>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              {fb.status !== "reviewed" ? (
+                                <button
+                                  type="button"
+                                  disabled={busyItemId === fb.id}
+                                  onClick={() =>
+                                    updateFeedbackStatus(fb.id, "reviewed", replyDrafts[fb.id] || "")
+                                  }
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition disabled:opacity-50"
+                                >
+                                  {(replyDrafts[fb.id] || "").trim() ? (
+                                    <>
+                                      <Send className="w-3.5 h-3.5" />
+                                      <span>{isAm ? "መልስ ላክ እና ተቀበል" : "Send Reply & Accept"}</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <CheckCircle2 className="w-3.5 h-3.5" />
+                                      <span>{isAm ? "ተቀብያለሁ" : "Accept & Mark Reviewed"}</span>
+                                    </>
+                                  )}
+                                </button>
+                              ) : (
+                                <>
+                                  {(replyDrafts[fb.id] || "").trim() && (
+                                    <button
+                                      type="button"
+                                      disabled={busyItemId === fb.id}
+                                      onClick={() =>
+                                        updateFeedbackStatus(fb.id, "reviewed", replyDrafts[fb.id] || "")
+                                      }
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition disabled:opacity-50"
+                                    >
+                                      <Send className="w-3.5 h-3.5" />
+                                      <span>{isAm ? "መልስ አዘምን" : "Update Reply"}</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    disabled={busyItemId === fb.id}
+                                    onClick={() => updateFeedbackStatus(fb.id, "new")}
+                                    className="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-600 transition disabled:opacity-50"
+                                  >
+                                    Reopen
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
                         </div>
                       </article>
                     ))}

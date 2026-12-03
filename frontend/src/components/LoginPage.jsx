@@ -59,6 +59,7 @@ export default function LoginPage({
   onLanguageChange,
   languages = [],
   onNavigate,
+  onOpenFeedback = null,
   nextPath = "/dashboard",
   authError = "",
   reason = "",
@@ -82,7 +83,7 @@ export default function LoginPage({
           setOauthEnabled(res.enabled);
         }
       })
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => {
         if (active) setCheckingConfig(false);
       });
@@ -122,9 +123,8 @@ export default function LoginPage({
 
   return (
     <div
-      className={`min-h-screen flex flex-col overflow-x-hidden ${
-        isDark ? "bg-[#111111] text-white" : "bg-white text-[#0F172A]"
-      }`}
+      className={`min-h-screen flex flex-col overflow-x-hidden ${isDark ? "bg-[#111111] text-white" : "bg-white text-[#0F172A]"
+        }`}
     >
       <PublicNavbar
         activeView="login"
@@ -145,9 +145,8 @@ export default function LoginPage({
       />
 
       <main
-        className={`flex-1 flex items-center justify-center px-4 sm:px-6 py-10 sm:py-16 ${
-          isDark ? "bg-[#111111]" : "bg-white"
-        }`}
+        className={`flex-1 flex items-center justify-center px-4 sm:px-6 py-10 sm:py-16 ${isDark ? "bg-[#111111]" : "bg-white"
+          }`}
       >
         <div className="max-w-4xl w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
           {/* Left intro column */}
@@ -164,18 +163,16 @@ export default function LoginPage({
                 <Zap className="w-6 h-6" />
               </div>
               <span
-                className={`text-2xl font-bold tracking-tight ${
-                  isDark ? "text-white" : "text-[#0F172A]"
-                }`}
+                className={`text-2xl font-bold tracking-tight ${isDark ? "text-white" : "text-[#0F172A]"
+                  }`}
               >
                 SkillVolt
               </span>
             </div>
 
             <h1
-              className={`text-2xl sm:text-4xl font-bold tracking-tight leading-tight ${
-                isDark ? "text-white" : "text-[#0F172A]"
-              }`}
+              className={`text-2xl sm:text-4xl font-bold tracking-tight leading-tight ${isDark ? "text-white" : "text-[#0F172A]"
+                }`}
             >
               {isAm
                 ? "ከSkillVolt ጋር መማርዎን ለመቀጠል ይግቡ።"
@@ -183,9 +180,8 @@ export default function LoginPage({
             </h1>
 
             <p
-              className={`text-sm sm:text-base leading-relaxed ${
-                isDark ? "text-zinc-300" : "text-slate-600"
-              }`}
+              className={`text-sm sm:text-base leading-relaxed ${isDark ? "text-zinc-300" : "text-slate-600"
+                }`}
             >
               {isAm
                 ? "ውይይቶችዎን፣ የርዕስ እድገትዎን፣ የፈተና ውጤቶችዎን እና የቋንቋ ምርጫዎን ለማስቀመጥ በግል የGoogle መለያዎ ይግቡ።"
@@ -194,19 +190,17 @@ export default function LoginPage({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 text-left">
               <div
-                className={`p-3.5 rounded-2xl border ${
-                  isDark
+                className={`p-3.5 rounded-2xl border ${isDark
                     ? "bg-[#191919] border-[#2a2a2a]"
                     : "bg-[#F8FAFC] border-slate-200"
-                }`}
+                  }`}
               >
                 <div className="text-xs font-semibold text-[#4F46E5]">
                   <span>{isAm ? "የAI የቴክኖሎጂ መምህር" : "AI Tutor & Visual Help"}</span>
                 </div>
                 <p
-                  className={`mt-1 text-xs leading-relaxed ${
-                    isDark ? "text-zinc-400" : "text-slate-600"
-                  }`}
+                  className={`mt-1 text-xs leading-relaxed ${isDark ? "text-zinc-400" : "text-slate-600"
+                    }`}
                 >
                   {isAm
                     ? "ጽሑፍ፣ ድምጽ እና የስክሪንሾት ማብራሪያዎች።"
@@ -215,20 +209,18 @@ export default function LoginPage({
               </div>
 
               <div
-                className={`p-3.5 rounded-2xl border ${
-                  isDark
+                className={`p-3.5 rounded-2xl border ${isDark
                     ? "bg-[#191919] border-[#2a2a2a]"
                     : "bg-[#F8FAFC] border-slate-200"
-                }`}
+                  }`}
               >
                 <div className="flex items-center gap-2 text-xs font-semibold text-[#4F46E5]">
                   <Globe className="w-4 h-4 shrink-0" />
                   <span>{isAm ? "ባለብዙ ቋንቋ እድገት" : "Saved Multilingual Progress"}</span>
                 </div>
                 <p
-                  className={`mt-1 text-xs leading-relaxed ${
-                    isDark ? "text-zinc-400" : "text-slate-600"
-                  }`}
+                  className={`mt-1 text-xs leading-relaxed ${isDark ? "text-zinc-400" : "text-slate-600"
+                    }`}
                 >
                   {isAm
                     ? "English, አማርኛ, Afaan Oromo, ትግርኛ, Sidaamu Afoo።"
@@ -241,11 +233,10 @@ export default function LoginPage({
           {/* Right Sign-In Card */}
           <div className="lg:col-span-6">
             <div
-              className={`rounded-3xl border p-6 sm:p-8 shadow-sm space-y-6 ${
-                isDark
+              className={`rounded-3xl border p-6 sm:p-8 shadow-sm space-y-6 ${isDark
                   ? "bg-[#171717] border-[#2a2a2a] text-white"
                   : "bg-white border-slate-200 text-[#0F172A]"
-              }`}
+                }`}
             >
               <div className="space-y-2 text-center sm:text-left">
                 <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#4F46E5]">
@@ -253,16 +244,14 @@ export default function LoginPage({
                   <span>{isAm ? "መግቢያ" : "Required Authentication"}</span>
                 </div>
                 <h2
-                  className={`text-xl sm:text-2xl font-bold ${
-                    isDark ? "text-white" : "text-[#0F172A]"
-                  }`}
+                  className={`text-xl sm:text-2xl font-bold ${isDark ? "text-white" : "text-[#0F172A]"
+                    }`}
                 >
                   {isAm ? "በGoogle ይቀጥሉ" : "Continue to SkillVolt"}
                 </h2>
                 <p
-                  className={`text-xs sm:text-sm ${
-                    isDark ? "text-zinc-400" : "text-slate-600"
-                  }`}
+                  className={`text-xs sm:text-sm ${isDark ? "text-zinc-400" : "text-slate-600"
+                    }`}
                 >
                   {isAm
                     ? `ከገቡ በኋላ መድረሻ፡ ${destinationLabel}`
@@ -273,15 +262,14 @@ export default function LoginPage({
               {errorBannerText && (
                 <div
                   role="alert"
-                  className={`p-3.5 rounded-2xl border flex items-start gap-2.5 text-xs sm:text-sm ${
-                    authError === "cancelled"
+                  className={`p-3.5 rounded-2xl border flex items-start gap-2.5 text-xs sm:text-sm ${authError === "cancelled"
                       ? isDark
                         ? "bg-amber-500/15 border-amber-500/30 text-amber-200"
                         : "bg-amber-50 border-amber-200 text-amber-900"
                       : isDark
                         ? "bg-rose-500/15 border-rose-500/30 text-rose-200"
                         : "bg-rose-50 border-rose-200 text-rose-800"
-                  }`}
+                    }`}
                 >
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>{errorBannerText}</span>
@@ -292,11 +280,10 @@ export default function LoginPage({
                 type="button"
                 onClick={handleContinueWithGoogle}
                 disabled={redirecting || (!checkingConfig && !oauthEnabled)}
-                className={`w-full inline-flex items-center justify-center gap-3 rounded-2xl border px-5 py-3.5 text-sm sm:text-base font-semibold shadow-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4F46E5] focus-visible:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed ${
-                  isDark
+                className={`w-full inline-flex items-center justify-center gap-3 rounded-2xl border px-5 py-3.5 text-sm sm:text-base font-semibold shadow-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4F46E5] focus-visible:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed ${isDark
                     ? "bg-white text-[#0F172A] border-white hover:bg-slate-100"
                     : "bg-white text-[#0F172A] border-slate-300 hover:bg-[#F8FAFC] hover:border-[#4F46E5]"
-                }`}
+                  }`}
               >
                 {redirecting ? (
                   <Loader2 className="w-5 h-5 animate-spin text-[#4F46E5]" />
@@ -315,11 +302,10 @@ export default function LoginPage({
               </button>
 
               <div
-                className={`rounded-2xl p-4 text-xs leading-relaxed border ${
-                  isDark
+                className={`rounded-2xl p-4 text-xs leading-relaxed border ${isDark
                     ? "bg-[#121212] border-[#262626] text-zinc-400"
                     : "bg-[#EEF2FF]/70 border-indigo-100 text-slate-700"
-                }`}
+                  }`}
               >
                 <div className="font-semibold text-[#4F46E5] mb-1">
                   {isAm ? "ደህንነቱ የተጠበቀ መግቢያ" : "Protected by Google OAuth 2.0 & OpenID Connect"}
@@ -332,11 +318,10 @@ export default function LoginPage({
               </div>
 
               <div
-                className={`pt-2 border-t flex flex-wrap items-center justify-between gap-2 text-xs ${
-                  isDark
+                className={`pt-2 border-t flex flex-wrap items-center justify-between gap-2 text-xs ${isDark
                     ? "border-[#262626] text-zinc-400"
                     : "border-slate-100 text-slate-500"
-                }`}
+                  }`}
               >
                 <button
                   type="button"
@@ -372,6 +357,7 @@ export default function LoginPage({
         language={language}
         onNavigate={onNavigate}
         onStartLearning={() => (user ? onNavigate("learn") : handleContinueWithGoogle())}
+        onOpenFeedback={onOpenFeedback}
         contactInfo={contactInfo}
       />
     </div>

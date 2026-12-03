@@ -22,6 +22,7 @@ export default function ContactPage({
   languages = [],
   onNavigate,
   onStartLearning,
+  onOpenFeedback = null,
   user = null,
   theme = "light",
   onToggleTheme,
@@ -452,6 +453,7 @@ export default function ContactPage({
         language={language}
         onNavigate={onNavigate}
         onStartLearning={onStartLearning}
+        onOpenFeedback={onOpenFeedback}
         contactInfo={contactInfo}
       />
     </div>

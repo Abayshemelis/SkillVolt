@@ -71,6 +71,7 @@ const ALLOWED_NEXT_PATHS = new Set([
   "/contact",
 ]);
 const PENDING_QUESTION_KEY = "skillvolt_pending_question";
+const PENDING_FEEDBACK_KEY = "skillvolt_pending_feedback";
 
 /** Resolve the initial view from the current browser URL. */
 function viewFromPath(pathname) {
@@ -351,6 +352,10 @@ export default function App() {
               if (parsed?.lang) setLanguage(parsed.lang);
               if (parsed?.question) setInitialQuestion(parsed.question);
             }
+            if (sessionStorage.getItem(PENDING_FEEDBACK_KEY) === "1") {
+              sessionStorage.removeItem(PENDING_FEEDBACK_KEY);
+              setFeedbackOpen(true);
+            }
           } catch {}
         } else {
           setUser(null);
@@ -454,6 +459,21 @@ export default function App() {
     setView("learn");
   };
 
+  const handleOpenFeedback = () => {
+    if (!user) {
+      try {
+        sessionStorage.setItem(PENDING_FEEDBACK_KEY, "1");
+      } catch {}
+      const targetNext =
+        view === "login"
+          ? loginMeta.next || "/dashboard"
+          : VIEW_TO_PATH[view] || "/";
+      navigateToLogin(targetNext);
+      return;
+    }
+    setFeedbackOpen(true);
+  };
+
   const handleLogout = async () => {
     await api.logout();
     setUser(null);
@@ -462,6 +482,7 @@ export default function App() {
     setResumeConversationId(null);
     try {
       sessionStorage.removeItem(PENDING_QUESTION_KEY);
+      sessionStorage.removeItem(PENDING_FEEDBACK_KEY);
     } catch {}
     navigateToLogin("/dashboard", { replace: true });
   };
@@ -506,143 +527,143 @@ export default function App() {
       </Suspense>
     ) : null;
 
-  // Protected route fallback guard — render LoginPage immediately if not authenticated
-  if ((PROTECTED_VIEWS.has(view) && !user) || view === "login") {
-    const query = view === "login" ? loginMeta : { next: VIEW_TO_PATH[view] || "/dashboard", error: "", reason: "" };
-    return (
-      <Suspense fallback={routeFallback}>
-        <LoginPage
-          language={language}
-          onLanguageChange={handleLanguageChange}
-          languages={languages}
-          onNavigate={setView}
-          nextPath={query.next}
-          authError={query.error}
-          reason={query.reason}
-          user={user}
-          theme={theme}
-          onToggleTheme={toggleTheme}
-          contactInfo={contactInfo}
-        />
-      </Suspense>
-    );
-  }
+  const renderActivePage = () => {
+    // Protected route fallback guard — render LoginPage immediately if not authenticated
+    if ((PROTECTED_VIEWS.has(view) && !user) || view === "login") {
+      const query = view === "login" ? loginMeta : { next: VIEW_TO_PATH[view] || "/dashboard", error: "", reason: "" };
+      return (
+        <Suspense fallback={routeFallback}>
+          <LoginPage
+            language={language}
+            onLanguageChange={handleLanguageChange}
+            languages={languages}
+            onNavigate={setView}
+            nextPath={query.next}
+            authError={query.error}
+            reason={query.reason}
+            user={user}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            contactInfo={contactInfo}
+            onOpenFeedback={handleOpenFeedback}
+          />
+        </Suspense>
+      );
+    }
 
-  if (view === "notfound") {
-    return (
-      <div className="h-screen flex flex-col items-center justify-center bg-slate-50 text-slate-700 relative px-4 text-center">
-        <div className="absolute top-4 right-4">
-          <ThemeToggle theme={theme} onToggle={toggleTheme} />
+    if (view === "notfound") {
+      return (
+        <div className="h-screen flex flex-col items-center justify-center bg-slate-50 text-slate-700 relative px-4 text-center">
+          <div className="absolute top-4 right-4">
+            <ThemeToggle theme={theme} onToggle={toggleTheme} />
+          </div>
+          <div className="text-6xl font-extrabold text-indigo-600 mb-4">404</div>
+          <h1 className="text-2xl font-bold mb-2 text-slate-900">Page Not Found</h1>
+          <p className="text-slate-500 mb-6">
+            The page you're looking for doesn't exist.
+          </p>
+          <button
+            type="button"
+            onClick={() => setView("landing")}
+            className="px-6 py-2.5 rounded-xl bg-indigo-600 text-white font-medium hover:bg-indigo-700 transition"
+          >
+            Go Home
+          </button>
         </div>
-        <div className="text-6xl font-extrabold text-indigo-600 mb-4">404</div>
-        <h1 className="text-2xl font-bold mb-2 text-slate-900">Page Not Found</h1>
-        <p className="text-slate-500 mb-6">
-          The page you're looking for doesn't exist.
-        </p>
-        <button
-          type="button"
-          onClick={() => setView("landing")}
-          className="px-6 py-2.5 rounded-xl bg-indigo-600 text-white font-medium hover:bg-indigo-700 transition"
-        >
-          Go Home
-        </button>
-      </div>
-    );
-  }
+      );
+    }
 
-  if (view === "admin") {
-    return (
-      <Suspense fallback={routeFallback}>
-        <AdminPanel
-          language={language}
-          onBackHome={() => setView("landing")}
-          onLogout={handleLogout}
-          theme={theme}
-          onToggleTheme={toggleTheme}
-          user={user}
-        />
-      </Suspense>
-    );
-  }
+    if (view === "admin") {
+      return (
+        <Suspense fallback={routeFallback}>
+          <AdminPanel
+            language={language}
+            onBackHome={() => setView("landing")}
+            onLogout={handleLogout}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            user={user}
+          />
+        </Suspense>
+      );
+    }
 
-  if (view === "dashboard") {
-    return (
-      <>
+    if (view === "dashboard") {
+      return (
         <Suspense fallback={routeFallback}>
           <Dashboard
             language={language}
             onBackHome={() => setView("landing")}
             onOpenLearn={handleStartLearning}
             onOpenTopics={() => setView("topics")}
-            onOpenFeedback={() => setFeedbackOpen(true)}
             onResumeConversation={handleResumeConversation}
             onLogout={handleLogout}
             theme={theme}
             onToggleTheme={toggleTheme}
           />
         </Suspense>
-        {feedbackModal}
-      </>
-    );
-  }
+      );
+    }
 
-  if (view === "about") {
-    return (
-      <Suspense fallback={routeFallback}>
-        <AboutPage
-          language={language}
-          onLanguageChange={handleLanguageChange}
-          languages={languages}
-          onNavigate={setView}
-          onStartLearning={handleStartLearning}
-          user={user}
-          theme={theme}
-          onToggleTheme={toggleTheme}
-          contactInfo={contactInfo}
-        />
-      </Suspense>
-    );
-  }
+    if (view === "about") {
+      return (
+        <Suspense fallback={routeFallback}>
+          <AboutPage
+            language={language}
+            onLanguageChange={handleLanguageChange}
+            languages={languages}
+            onNavigate={setView}
+            onStartLearning={handleStartLearning}
+            user={user}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            contactInfo={contactInfo}
+            onOpenFeedback={handleOpenFeedback}
+          />
+        </Suspense>
+      );
+    }
 
-  if (view === "features") {
-    return (
-      <Suspense fallback={routeFallback}>
-        <FeaturesPage
-          language={language}
-          onLanguageChange={handleLanguageChange}
-          languages={languages}
-          onNavigate={setView}
-          onStartLearning={handleStartLearning}
-          user={user}
-          theme={theme}
-          onToggleTheme={toggleTheme}
-          contactInfo={contactInfo}
-        />
-      </Suspense>
-    );
-  }
+    if (view === "features") {
+      return (
+        <Suspense fallback={routeFallback}>
+          <FeaturesPage
+            language={language}
+            onLanguageChange={handleLanguageChange}
+            languages={languages}
+            onNavigate={setView}
+            onStartLearning={handleStartLearning}
+            user={user}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            contactInfo={contactInfo}
+            onOpenFeedback={handleOpenFeedback}
+          />
+        </Suspense>
+      );
+    }
 
-  if (view === "contact") {
-    return (
-      <Suspense fallback={routeFallback}>
-        <ContactPage
-          language={language}
-          onLanguageChange={handleLanguageChange}
-          languages={languages}
-          onNavigate={setView}
-          onStartLearning={handleStartLearning}
-          user={user}
-          theme={theme}
-          onToggleTheme={toggleTheme}
-          contactInfo={contactInfo}
-        />
-      </Suspense>
-    );
-  }
+    if (view === "contact") {
+      return (
+        <Suspense fallback={routeFallback}>
+          <ContactPage
+            language={language}
+            onLanguageChange={handleLanguageChange}
+            languages={languages}
+            onNavigate={setView}
+            onStartLearning={handleStartLearning}
+            user={user}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            contactInfo={contactInfo}
+            onOpenFeedback={handleOpenFeedback}
+          />
+        </Suspense>
+      );
+    }
 
-  if (view === "topics") {
-    return (
-      <>
+    if (view === "topics") {
+      return (
         <Suspense fallback={routeFallback}>
           <TopicsAndQuizzes
             language={language}
@@ -650,7 +671,7 @@ export default function App() {
             languages={languages}
             onBackHome={() => setView("landing")}
             onAskTopicQuestion={handleStartLearning}
-            onOpenFeedback={() => setFeedbackOpen(true)}
+            onOpenFeedback={handleOpenFeedback}
             onNavigate={setView}
             user={user}
             contactInfo={contactInfo}
@@ -658,14 +679,11 @@ export default function App() {
             onToggleTheme={toggleTheme}
           />
         </Suspense>
-        {feedbackModal}
-      </>
-    );
-  }
+      );
+    }
 
-  if (view === "learn") {
-    return (
-      <>
+    if (view === "learn") {
+      return (
         <Suspense fallback={routeFallback}>
           <LearningInterface
             language={language}
@@ -683,32 +701,39 @@ export default function App() {
             onOpenTopics={() => setView("topics")}
             onOpenDashboard={() => setView("dashboard")}
             onOpenAdmin={() => setView("admin")}
-            onOpenFeedback={() => setFeedbackOpen(true)}
+            onOpenFeedback={handleOpenFeedback}
             onLogout={handleLogout}
             user={user}
             theme={theme}
             onToggleTheme={toggleTheme}
           />
         </Suspense>
-        {feedbackModal}
-      </>
+      );
+    }
+
+    return (
+      <LandingPage
+        language={language}
+        onLanguageChange={handleLanguageChange}
+        onStartLearning={handleStartLearning}
+        onNavigate={setView}
+        onOpenTopics={() => setView("topics")}
+        onOpenDashboard={() => setView("dashboard")}
+        onOpenAdmin={() => setView("admin")}
+        languages={languages}
+        contactInfo={contactInfo}
+        user={user}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onOpenFeedback={handleOpenFeedback}
+      />
     );
-  }
+  };
 
   return (
-    <LandingPage
-      language={language}
-      onLanguageChange={handleLanguageChange}
-      onStartLearning={handleStartLearning}
-      onNavigate={setView}
-      onOpenTopics={() => setView("topics")}
-      onOpenDashboard={() => setView("dashboard")}
-      onOpenAdmin={() => setView("admin")}
-      languages={languages}
-      contactInfo={contactInfo}
-      user={user}
-      theme={theme}
-      onToggleTheme={toggleTheme}
-    />
+    <>
+      {renderActivePage()}
+      {feedbackModal}
+    </>
   );
 }

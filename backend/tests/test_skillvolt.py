@@ -1742,6 +1742,29 @@ def test_database_migration_preserves_legacy_records_and_avoids_email_merging():
                     "VALUES ('legacy-u1', 'shared@gmail.com', 'pbkdf2$hash', 'learner', 1, '2026-01-01 00:00:00')"
                 )
             )
+            # Also simulate a pre-004 feedback_records table without admin_reply / replied_at
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE feedback_records (
+                        id VARCHAR(36) NOT NULL PRIMARY KEY,
+                        user_id VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
+                        message_id VARCHAR(36),
+                        category VARCHAR(40) NOT NULL DEFAULT 'ai_answer',
+                        rating VARCHAR(20) NOT NULL,
+                        comment TEXT,
+                        status VARCHAR(20) NOT NULL DEFAULT 'new',
+                        created_at DATETIME NOT NULL
+                    )
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO feedback_records (id, user_id, message_id, category, rating, comment, status, created_at) "
+                    "VALUES ('legacy-fb-1', 'legacy-u1', NULL, 'suggestion', 'helpful', 'Keep improving!', 'new', '2026-01-02 00:00:00')"
+                )
+            )
         Base.metadata.create_all(bind=mig_engine)
         with mig_engine.begin() as conn:
             conn.execute(
@@ -1755,6 +1778,8 @@ def test_database_migration_preserves_legacy_records_and_avoids_email_merging():
         insp = inspect(mig_engine)
         col_names = {c["name"] for c in insp.get_columns("users")}
         assert {"google_sub", "full_name", "picture_url", "last_login_at"}.issubset(col_names)
+        fb_col_names = {c["name"] for c in insp.get_columns("feedback_records")}
+        assert {"category", "status", "admin_reply", "replied_at"}.issubset(fb_col_names)
 
         # Verify legacy user + conversation preserved AND verified Google user with same email does NOT auto-merge
         from sqlalchemy.orm import sessionmaker
@@ -1780,6 +1805,8 @@ def test_database_migration_preserves_legacy_records_and_avoids_email_merging():
         assert legacy_row.google_sub is None
         conv_owner = s.execute(text("SELECT user_id FROM conversations WHERE id='legacy-conv-1'")).scalar()
         assert conv_owner == "legacy-u1"
+        fb_comment = s.execute(text("SELECT comment FROM feedback_records WHERE id='legacy-fb-1'")).scalar()
+        assert fb_comment == "Keep improving!"
         s.close()
     finally:
         mig_engine.dispose()
@@ -1956,6 +1983,46 @@ def test_admin_contact_inbox_and_feedback_review_workflow(client: TestClient):
     assert len(gen_list["feedback"]) == 1
     assert gen_list["feedback"][0]["category"] == "language_quality"
     assert gen_list["feedback"][0]["answer_preview"] is None
+
+    # 4. Two-way Admin Feedback reply + per-user isolated learner feedback history
+    gen_id = gen_fb.json()["id"]
+    replied = client.patch(
+        f"/api/v1/admin/feedback/{gen_id}",
+        headers=admin_headers,
+        json={
+            "status": "reviewed",
+            "admin_reply": "Thanks Hanna! We expanded the Amharic DNS analogy with a clearer example.",
+        },
+    )
+    assert replied.status_code == 200
+    reply_payload = replied.json()
+    assert reply_payload["status"] == "reviewed"
+    assert reply_payload["admin_reply"] == "Thanks Hanna! We expanded the Amharic DNS analogy with a clearer example."
+    assert reply_payload["replied_at"] is not None
+
+    # Unauthenticated access to personal feedback history is rejected
+    assert client.get("/api/v1/assistant/feedback").status_code == 401
+
+    # Submitting learner sees their feedback history + team reply
+    my_fb_res = client.get("/api/v1/assistant/feedback", headers=learner_headers)
+    assert my_fb_res.status_code == 200
+    my_items = my_fb_res.json()["feedback"]
+    assert len(my_items) == 2
+    by_id = {entry["id"]: entry for entry in my_items}
+    assert by_id[gen_id]["status"] == "reviewed"
+    assert by_id[gen_id]["admin_reply"] == "Thanks Hanna! We expanded the Amharic DNS analogy with a clearer example."
+    assert by_id[gen_id]["replied_at"] is not None
+
+    # Another learner cannot see Hanna's feedback or admin reply
+    other_headers, _other_user = _create_google_session_headers(
+        "isolated_learner@gmail.com",
+        role="learner",
+        google_sub="sub-isolated-learner",
+        full_name="Isolated Learner",
+    )
+    other_fb_res = client.get("/api/v1/assistant/feedback", headers=other_headers)
+    assert other_fb_res.status_code == 200
+    assert other_fb_res.json()["feedback"] == []
 
 
 def test_seo_security_audit_controls(client: TestClient, monkeypatch):

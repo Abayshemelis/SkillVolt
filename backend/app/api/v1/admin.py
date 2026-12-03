@@ -71,7 +71,15 @@ class ResourceUpdateRequest(BaseModel):
 
 
 class FeedbackStatusUpdateRequest(BaseModel):
-    status: Literal["new", "reviewed"]
+    status: Literal["new", "reviewed"] = "reviewed"
+    admin_reply: Optional[str] = Field(default=None, max_length=2000)
+
+    @field_validator("admin_reply")
+    @classmethod
+    def clean_admin_reply(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        return v.replace("\x00", "").strip() or None
 
 
 @router.get("/users")
@@ -314,6 +322,8 @@ def list_learner_feedback(
                 "rating": r.rating,
                 "comment": r.comment,
                 "status": r.status or "new",
+                "admin_reply": r.admin_reply,
+                "replied_at": r.replied_at.isoformat() if r.replied_at else None,
                 "created_at": r.created_at.isoformat(),
                 "learner": (
                     {
@@ -351,7 +361,7 @@ def update_feedback_status(
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    """Mark learner feedback as reviewed or reopen as new."""
+    """Mark learner feedback as reviewed, attach an admin response, or reopen as new."""
     record = db.query(FeedbackRecord).filter(FeedbackRecord.id == feedback_id).first()
     if record is None:
         raise HTTPException(
@@ -359,8 +369,16 @@ def update_feedback_status(
             detail="Feedback record not found.",
         )
     record.status = payload.status
+    if payload.admin_reply is not None:
+        record.admin_reply = payload.admin_reply
+        record.replied_at = datetime.now(timezone.utc)
     db.commit()
-    return {"id": record.id, "status": record.status}
+    return {
+        "id": record.id,
+        "status": record.status,
+        "admin_reply": record.admin_reply,
+        "replied_at": record.replied_at.isoformat() if record.replied_at else None,
+    }
 
 
 @router.get("/monitoring")

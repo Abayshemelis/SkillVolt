@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from "react";
 import {
   AlertCircle,
-  Bug,
   BookOpen,
+  Bug,
   CheckCircle2,
   Globe,
   Lightbulb,
   Loader2,
+  MessageSquare,
   Send,
   ThumbsDown,
   ThumbsUp,
@@ -41,6 +42,14 @@ const CATEGORIES = [
   },
 ];
 
+const CATEGORY_LABEL_MAP = {
+  ai_answer: "AI Answer",
+  language_quality: "Language Quality",
+  topic_request: "Topic Request",
+  bug_report: "Bug Report",
+  suggestion: "General Suggestion",
+};
+
 export default function FeedbackModal({
   open = false,
   onClose,
@@ -51,12 +60,27 @@ export default function FeedbackModal({
   const isAm = language === "am";
   const isDark = theme === "dark";
 
+  const [tab, setTab] = useState("send");
   const [category, setCategory] = useState("suggestion");
   const [rating, setRating] = useState("helpful");
   const [comment, setComment] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState(false);
+  const [historyItems, setHistoryItems] = useState([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+
+  const loadHistory = async () => {
+    setLoadingHistory(true);
+    try {
+      const res = await api.getMyFeedback();
+      setHistoryItems(res.feedback || []);
+    } catch {
+      setHistoryItems([]);
+    } finally {
+      setLoadingHistory(false);
+    }
+  };
 
   useEffect(() => {
     if (!open) return undefined;
@@ -71,6 +95,8 @@ export default function FeedbackModal({
     if (open) {
       setError("");
       setSubmitted(false);
+      setTab("send");
+      loadHistory();
     }
   }, [open]);
 
@@ -100,6 +126,7 @@ export default function FeedbackModal({
       });
       setSubmitted(true);
       setComment("");
+      loadHistory();
     } catch (err) {
       setError(
         err?.message ||
@@ -111,6 +138,8 @@ export default function FeedbackModal({
       setSubmitting(false);
     }
   };
+
+  const replyCount = historyItems.filter((item) => Boolean(item.admin_reply)).length;
 
   return (
     <div
@@ -125,7 +154,7 @@ export default function FeedbackModal({
       />
 
       <div
-        className={`relative w-full max-w-lg rounded-2xl border shadow-2xl overflow-hidden ${
+        className={`relative w-full max-w-lg max-h-[90vh] flex flex-col rounded-2xl border shadow-2xl overflow-hidden ${
           isDark
             ? "bg-[#151515] border-[#2a2a2a] text-white"
             : "bg-white border-slate-200 text-slate-900"
@@ -138,7 +167,7 @@ export default function FeedbackModal({
         >
           <div>
             <h2 id="feedback-modal-title" className="text-base sm:text-lg font-bold">
-              {isAm ? "ለSkillVolt ግብረመልስ ይስጡ" : "Share Learning Feedback"}
+              {isAm ? "ለSkillVolt ግብረመልስ" : "SkillVolt Feedback"}
             </h2>
             <p
               className={`text-xs mt-0.5 ${
@@ -146,8 +175,8 @@ export default function FeedbackModal({
               }`}
             >
               {isAm
-                ? "ስለ ቋንቋ ጥራት፣ አዲስ ርዕሶች ወይም መድረኩ አስተያየትዎን ይላኩ።"
-                : "Tell us what works well or what we should improve—sent directly to the SkillVolt team."}
+                ? "አስተያየት ይላኩ ወይም የቡድኑን ምላሾች ይመልከቱ።"
+                : "Share feedback with the SkillVolt team or read responses to your submissions."}
             </p>
           </div>
           <button
@@ -164,8 +193,144 @@ export default function FeedbackModal({
           </button>
         </div>
 
-        <div className="p-5 sm:p-6">
-          {submitted ? (
+        {/* Mode Tabs */}
+        <div
+          className={`px-5 pt-3 border-b flex items-center gap-2 ${
+            isDark ? "border-[#262626]" : "border-slate-100"
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => setTab("send")}
+            className={`px-3 py-2 text-xs sm:text-sm font-semibold border-b-2 transition ${
+              tab === "send"
+                ? "border-indigo-600 text-indigo-600"
+                : isDark
+                  ? "border-transparent text-zinc-400 hover:text-zinc-200"
+                  : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            {isAm ? "ግብረመልስ ላክ" : "Send Feedback"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setTab("history");
+              loadHistory();
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold border-b-2 transition ${
+              tab === "history"
+                ? "border-indigo-600 text-indigo-600"
+                : isDark
+                  ? "border-transparent text-zinc-400 hover:text-zinc-200"
+                  : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <span>{isAm ? "የእኔ ግብረመልስ" : "My Feedback & Replies"}</span>
+            {historyItems.length > 0 && (
+              <span
+                className={`text-[11px] px-1.5 py-0.5 rounded-full tabular-nums ${
+                  replyCount > 0
+                    ? "bg-indigo-100 text-indigo-700"
+                    : isDark
+                      ? "bg-[#262626] text-zinc-300"
+                      : "bg-slate-100 text-slate-600"
+                }`}
+              >
+                {historyItems.length}
+              </span>
+            )}
+          </button>
+        </div>
+
+        <div className="p-5 sm:p-6 overflow-y-auto">
+          {tab === "history" ? (
+            <div className="space-y-3">
+              {loadingHistory ? (
+                <div className="py-8 flex items-center justify-center gap-2 text-xs sm:text-sm opacity-75">
+                  <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
+                  <span>{isAm ? "በመጫን ላይ..." : "Loading your feedback..."}</span>
+                </div>
+              ) : historyItems.length === 0 ? (
+                <div
+                  className={`rounded-xl p-6 text-center text-xs sm:text-sm ${
+                    isDark ? "bg-[#1a1a1a] text-zinc-400" : "bg-slate-50 text-slate-500"
+                  }`}
+                >
+                  {isAm
+                    ? "ገና ምንም ግብረመልስ አልላኩም።"
+                    : "You haven't submitted any feedback yet."}
+                </div>
+              ) : (
+                historyItems.map((item) => (
+                  <article
+                    key={item.id}
+                    className={`rounded-xl border p-4 space-y-2.5 ${
+                      isDark
+                        ? "bg-[#1a1a1a] border-[#282828]"
+                        : "bg-slate-50/70 border-slate-200"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
+                            isDark
+                              ? "bg-[#242424] border-[#333333] text-zinc-200"
+                              : "bg-white border-slate-200 text-slate-700"
+                          }`}
+                        >
+                          {CATEGORY_LABEL_MAP[item.category] || item.category}
+                        </span>
+                        <span
+                          className={`text-[11px] font-semibold px-2 py-0.5 rounded-full uppercase tracking-wider ${
+                            item.status === "reviewed"
+                              ? isDark
+                                ? "bg-emerald-500/20 text-emerald-300"
+                                : "bg-emerald-50 text-emerald-700"
+                              : isDark
+                                ? "bg-indigo-500/20 text-indigo-200"
+                                : "bg-indigo-50 text-indigo-700"
+                          }`}
+                        >
+                          {item.status === "reviewed" ? "Reviewed" : "Pending"}
+                        </span>
+                      </div>
+                      <span
+                        className={`text-[11px] ${
+                          isDark ? "text-zinc-500" : "text-slate-400"
+                        }`}
+                      >
+                        {new Date(item.created_at).toLocaleDateString()}
+                      </span>
+                    </div>
+
+                    {item.comment && (
+                      <p className="text-xs sm:text-sm leading-relaxed break-words">
+                        {item.comment}
+                      </p>
+                    )}
+
+                    {item.admin_reply && (
+                      <div
+                        className={`p-3 rounded-xl border text-xs sm:text-sm space-y-1 ${
+                          isDark
+                            ? "bg-indigo-500/15 border-indigo-500/30 text-indigo-100"
+                            : "bg-indigo-50 border-indigo-200 text-indigo-950"
+                        }`}
+                      >
+                        <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-indigo-600">
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          <span>{isAm ? "የSkillVolt ቡድን ምላሽ" : "SkillVolt Team Reply"}</span>
+                        </div>
+                        <p className="leading-relaxed break-words">{item.admin_reply}</p>
+                      </div>
+                    )}
+                  </article>
+                ))
+              )}
+            </div>
+          ) : submitted ? (
             <div className="space-y-4 text-center py-3">
               <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
                 <CheckCircle2 className="w-6 h-6" />
@@ -180,21 +345,21 @@ export default function FeedbackModal({
                   }`}
                 >
                   {isAm
-                    ? "ቡድናችን በአስተዳዳሪ ፓነል ውስጥ ይገመግመዋል።"
-                    : "Your note has been recorded for our team under the Feedback review queue."}
+                    ? "ቡድናችን ሲመልስልዎ እዚህ መልስ ማየት ይችላሉ።"
+                    : "You can check back under 'My Feedback & Replies' anytime to see the team's response."}
                 </p>
               </div>
               <div className="flex flex-wrap justify-center gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => setSubmitted(false)}
+                  onClick={() => setTab("history")}
                   className={`px-4 py-2 rounded-xl border text-xs sm:text-sm font-medium transition ${
                     isDark
                       ? "border-[#2e2e2e] hover:bg-[#222222]"
                       : "border-slate-200 hover:bg-slate-50"
                   }`}
                 >
-                  {isAm ? "ሌላ ይላኩ" : "Send another"}
+                  {isAm ? "ምላሾችን ይመልከቱ" : "View my feedback"}
                 </button>
                 <button
                   type="button"
@@ -375,4 +540,3 @@ export default function FeedbackModal({
     </div>
   );
 }
-

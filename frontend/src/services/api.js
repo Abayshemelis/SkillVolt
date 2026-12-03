@@ -149,6 +149,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  getMyFeedback: () => request("/assistant/feedback"),
   getMe: () => request("/users/me"),
   getPreferences: () => request("/users/preferences"),
   updatePreferences: (prefs) =>
@@ -218,11 +219,16 @@ export const api = {
     const qs = params.toString() ? `?${params.toString()}` : "";
     return request(`/admin/feedback${qs}`);
   },
-  adminUpdateFeedback: (feedbackId, status) =>
-    request(`/admin/feedback/${encodeURIComponent(feedbackId)}`, {
+  adminUpdateFeedback: (feedbackId, status, adminReply = null) => {
+    const body = { status };
+    if (adminReply !== null && adminReply !== undefined) {
+      body.admin_reply = adminReply;
+    }
+    return request(`/admin/feedback/${encodeURIComponent(feedbackId)}`, {
       method: "PATCH",
-      body: JSON.stringify({ status }),
-    }),
+      body: JSON.stringify(body),
+    });
+  },
   trackEvent: (eventType, featureName, languageCode = null, metadata = null) =>
     request("/analytics/events", {
       method: "POST",
