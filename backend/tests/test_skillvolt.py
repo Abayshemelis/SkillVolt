@@ -2668,7 +2668,7 @@ def test_streaming_chat_and_tts_caching_latency_optimizations(client: TestClient
     )
     assert unauth.status_code == 401
 
-    # 2. Incremental JSON answer extraction for live SSE typing
+    # 2. Incremental JSON & prose answer extraction for live SSE typing
     assert ai_engine._extract_live_answer_prefix('{"steps": ["x"]') is None
     assert (
         ai_engine._extract_live_answer_prefix('{"answer": "Hello\\n\\"AI\\" world')
@@ -2677,6 +2677,10 @@ def test_streaming_chat_and_tts_caching_latency_optimizations(client: TestClient
     assert (
         ai_engine._extract_live_answer_prefix('{"answer": "Done.", "steps": ["one"]}')
         == "Done."
+    )
+    assert (
+        ai_engine._extract_live_answer_prefix("Plain prose answer longer than forty characters streamed smoothly.")
+        == "Plain prose answer longer than forty characters streamed smoothly."
     )
 
     learner_a_headers, _ua = _create_google_session_headers("stream_a@gmail.com")
@@ -2829,6 +2833,9 @@ def test_streaming_chat_and_tts_caching_latency_optimizations(client: TestClient
         assert tts_second.status_code == 200
         assert tts_first.content == tts_second.content
         assert tts_calls["count"] == 1
+        assert tts_first.headers.get("x-tts-provider") == "addis"
+        assert tts_second.headers.get("x-tts-provider") == "cache"
+        assert "tts;dur=" in (tts_second.headers.get("server-timing") or "")
 
         tts_third = client.post(
             "/api/v1/assistant/tts",
@@ -2906,3 +2913,41 @@ def test_streaming_chat_and_tts_caching_latency_optimizations(client: TestClient
         ai_engine._UNAVAILABLE_MODEL_UNTIL.clear()
         ai_engine._UNSUPPORTED_REASONING_MODELS.clear()
         speech_service._TTS_AUDIO_CACHE.clear()
+        speech_service._ADDIS_TTS_COOLDOWN_UNTIL = 0.0
+
+
+def test_addis_tts_timeout_fails_over_without_multi_voice_loop(monkeypatch):
+    import asyncio
+    import httpx
+    from app.core.config import Settings
+    from app.services import speech_service
+
+    speech_service._ADDIS_TTS_COOLDOWN_UNTIL = 0.0
+    monkeypatch.setattr(
+        speech_service, "get_settings", lambda: Settings(addis_api_key="sk_addis_timeout")
+    )
+    attempts = []
+
+    async def fake_timeout_post(self, url, headers=None, json=None):
+        attempts.append((url, (json or {}).get("voice_id")))
+        raise httpx.ConnectTimeout("connect timed out", request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_timeout_post)
+    try:
+        audio, mime, err = asyncio.run(
+            speech_service._synthesize_with_addis_tts("ሰላም።", "am")
+        )
+        assert audio is None and mime is None
+        assert "ConnectTimeout" in (err or "")
+        # Timeout breaks immediately on first voice candidate rather than stalling 3x
+        assert len(attempts) == 1
+
+        # Subsequent call within cooldown short-circuits without any HTTP post
+        audio2, mime2, err2 = asyncio.run(
+            speech_service._synthesize_with_addis_tts("ሰላም።", "am")
+        )
+        assert audio2 is None and mime2 is None
+        assert "bypassed" in (err2 or "")
+        assert len(attempts) == 1
+    finally:
+        speech_service._ADDIS_TTS_COOLDOWN_UNTIL = 0.0

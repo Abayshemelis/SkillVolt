@@ -249,9 +249,12 @@ def _recover_partial_ai_json(text: str) -> Optional[Dict[str, Any]]:
 
 
 def _extract_live_answer_prefix(raw_text: str) -> Optional[str]:
-    """Extract readable 'answer' text incrementally while JSON tokens are still streaming."""
+    """Extract readable 'answer' text incrementally while JSON (or prose) tokens are streaming."""
     match = re.search(r'"answer"\s*:\s*"', raw_text)
     if not match:
+        stripped = raw_text.lstrip()
+        if len(stripped) > 40 and "{" not in stripped[:80] and "```" not in stripped[:40]:
+            return stripped
         return None
     out: List[str] = []
     idx = match.end()
@@ -453,7 +456,7 @@ class OpenAICompatibleProvider(AIProvider):
         if (
             include_reasoning_effort
             and "generativelanguage.googleapis.com" in self.base_url
-            and model_name.startswith("gemini-3.")
+            and model_name.startswith(("gemini-2.5", "gemini-3"))
             and (self.base_url, model_name) not in _UNSUPPORTED_REASONING_MODELS
         ):
             payload["reasoning_effort"] = "low"
@@ -473,8 +476,11 @@ class OpenAICompatibleProvider(AIProvider):
     async def generate(self, req: TeachingRequest) -> TeachingResponse:
         messages, headers, models_to_try, client, max_tokens = self._prepare_request_parts(req)
         last_error: Optional[Exception] = None
+        deadline = time.monotonic() + max(float(self.timeout), 14.0)
 
         for model_name in models_to_try:
+            if time.monotonic() >= deadline and last_error is not None:
+                break
             payload = self._build_payload(model_name, messages, max_tokens, stream=False)
             try:
                 response = await client.post(
@@ -517,8 +523,11 @@ class OpenAICompatibleProvider(AIProvider):
         """Stream live 'answer' text tokens via SSE, then yield the complete TeachingResponse."""
         messages, headers, models_to_try, client, max_tokens = self._prepare_request_parts(req)
         last_error: Optional[Exception] = None
+        deadline = time.monotonic() + max(float(self.timeout), 14.0)
 
         for model_name in models_to_try:
+            if time.monotonic() >= deadline and last_error is not None:
+                break
             for include_reasoning in (True, False):
                 if not include_reasoning and (self.base_url, model_name) not in _UNSUPPORTED_REASONING_MODELS:
                     break
@@ -979,7 +988,7 @@ class AITeachingEngine:
             return AddisAIProvider(
                 api_key=llm["api_key"],
                 base_url=llm["base_url"],
-                timeout=settings.llm_timeout_seconds,
+                timeout=min(max(settings.llm_timeout_seconds, 8.0), 10.0),
             )
         retired = {"gemini-1.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite", "google/gemini-2.0-flash-001"}
         if llm["provider"] == "gemini":
@@ -995,7 +1004,7 @@ class AITeachingEngine:
             api_key=llm["api_key"],
             base_url=llm["base_url"],
             model=primary_model,
-            timeout=max(settings.llm_timeout_seconds, 20.0),
+            timeout=min(max(settings.llm_timeout_seconds, 10.0), 14.0),
             fallback_models=fallback_models,
         )
 

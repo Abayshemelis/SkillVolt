@@ -612,6 +612,7 @@ _ADDIS_TTS_VOICES = {code: voices[0] for code, voices in _ADDIS_TTS_VOICE_CANDID
 _SPEECH_LOOP_CLIENTS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 _ADDIS_PREFERRED_VOICE_CACHE: Dict[tuple[str, str], str] = {}
 _ADDIS_DISCOVERED_CACHE: Dict[tuple[str, str], tuple[Optional[str], float]] = {}
+_ADDIS_TTS_COOLDOWN_UNTIL: float = 0.0
 _TTS_AUDIO_CACHE: "OrderedDict[tuple[str, str, bool], tuple[bytes, str]]" = OrderedDict()
 _TTS_CACHE_MAX_ITEMS = 96
 _TTS_CACHE_MAX_BYTES = 512 * 1024
@@ -774,10 +775,13 @@ async def _synthesize_with_addis_tts(
     text: str, language_code: str
 ) -> tuple[Optional[bytes], Optional[str], Optional[str]]:
     """Synthesize native-accent MP3 audio via Addis AI Voices 2 using educational voices and fast sentence chunks."""
+    global _ADDIS_TTS_COOLDOWN_UNTIL
     settings = get_settings()
     api_key = (settings.addis_api_key or "").strip()
     if not api_key or language_code not in _ADDIS_TTS_VOICE_CANDIDATES:
         return None, None, "Addis TTS provider not configured" if not api_key else f"Addis AI TTS does not support '{language_code}'"
+    if time.monotonic() < _ADDIS_TTS_COOLDOWN_UNTIL:
+        return None, None, "Addis AI TTS temporarily bypassed after recent network timeout/error"
 
     base = settings.addis_base_url.rstrip("/")
     if not base.endswith("/api/v1"):
@@ -812,7 +816,7 @@ async def _synthesize_with_addis_tts(
         return audio
 
     try:
-        client = _get_speech_async_client(8.5)
+        client = _get_speech_async_client(6.0)
         last_exc: Optional[Exception] = None
         tried_discovery = False
         idx = 0
@@ -833,8 +837,9 @@ async def _synthesize_with_addis_tts(
                     return combined, "audio/mpeg", None
             except httpx.HTTPStatusError as exc:
                 last_exc = exc
+                code = exc.response.status_code
                 if (
-                    exc.response.status_code in {400, 404, 422}
+                    code in {400, 404, 422}
                     and idx == len(candidates)
                     and not tried_discovery
                 ):
@@ -842,8 +847,14 @@ async def _synthesize_with_addis_tts(
                     discovered = await _discover_addis_voice_id(base, api_key, language_code)
                     if discovered and discovered not in candidates:
                         candidates.append(discovered)
-                if exc.response.status_code in {400, 404, 422}:
+                if code in {400, 404, 422}:
                     continue
+                if code in {401, 403, 429} or code >= 500:
+                    _ADDIS_TTS_COOLDOWN_UNTIL = time.monotonic() + 60.0
+                raise
+            except (httpx.TimeoutException, httpx.TransportError) as exc:
+                last_exc = exc
+                _ADDIS_TTS_COOLDOWN_UNTIL = time.monotonic() + 60.0
                 raise
             except Exception as exc:
                 last_exc = exc
@@ -865,8 +876,10 @@ async def _synthesize_with_addis_tts(
         return None, None, reason
 
 
-async def synthesize_speech(text: str, language_code: str = "en") -> tuple[bytes, str]:
-    """Synthesize speech audio with bounded LRU cache: Addis AI Voices 2, edge-tts, or MMS-TTS."""
+async def synthesize_speech_with_meta(
+    text: str, language_code: str = "en"
+) -> tuple[bytes, str, str]:
+    """Synthesize speech audio with provider metadata ('cache', 'addis', 'edge_tts', or 'mms_tts')."""
     lang_norm = language_code.lower()
     clean_text = prepare_text_for_speech(text, lang_norm)
     if not clean_text:
@@ -879,30 +892,36 @@ async def synthesize_speech(text: str, language_code: str = "en") -> tuple[bytes
     cache_key = (lang_norm, clean_text, addis_configured)
     cached = _get_cached_tts_audio(cache_key)
     if cached is not None:
-        return cached
+        return cached[0], cached[1], "cache"
 
     addis_err: Optional[str] = None
     if lang_norm in _ADDIS_TTS_VOICE_CANDIDATES:
         addis_bytes, addis_mime, addis_err = await _synthesize_with_addis_tts(clean_text, lang_norm)
         if addis_bytes is not None and addis_mime is not None:
             _store_cached_tts_audio(cache_key, addis_bytes, addis_mime)
-            return addis_bytes, addis_mime
+            return addis_bytes, addis_mime, "addis"
 
     if lang_norm in _EDGE_TTS_VOICE_CANDIDATES:
         try:
             import edge_tts
 
+            async def _stream_edge(voice: str) -> bytes:
+                communicate = edge_tts.Communicate(clean_text[:3500], voice=voice)
+                buf = io.BytesIO()
+                async for chunk in communicate.stream():
+                    if chunk.get("type") == "audio":
+                        buf.write(chunk["data"])
+                return buf.getvalue()
+
             for voice in _EDGE_TTS_VOICE_CANDIDATES[lang_norm]:
                 try:
-                    communicate = edge_tts.Communicate(clean_text[:3500], voice=voice)
-                    buf = io.BytesIO()
-                    async for chunk in communicate.stream():
-                        if chunk.get("type") == "audio":
-                            buf.write(chunk["data"])
-                    audio_bytes = buf.getvalue()
+                    audio_bytes = await asyncio.wait_for(_stream_edge(voice), timeout=8.0)
                     if audio_bytes:
                         _store_cached_tts_audio(cache_key, audio_bytes, "audio/mpeg")
-                        return audio_bytes, "audio/mpeg"
+                        return audio_bytes, "audio/mpeg", "edge_tts"
+                except asyncio.TimeoutError:
+                    logger.warning("edge-tts voice %s timed out after 8s for %s", voice, lang_norm)
+                    break
                 except Exception as exc:
                     logger.warning("edge-tts voice %s failed for %s: %s", voice, lang_norm, exc)
         except Exception as exc:
@@ -912,7 +931,7 @@ async def synthesize_speech(text: str, language_code: str = "en") -> tuple[bytes
         try:
             wav_bytes = _synthesize_with_mms_tts(clean_text, lang_norm)
             _store_cached_tts_audio(cache_key, wav_bytes, "audio/wav")
-            return wav_bytes, "audio/wav"
+            return wav_bytes, "audio/wav", "mms_tts"
         except HTTPException as exc:
             if addis_err:
                 raise HTTPException(
@@ -925,6 +944,12 @@ async def synthesize_speech(text: str, language_code: str = "en") -> tuple[bytes
         status_code=status.HTTP_502_BAD_GATEWAY,
         detail=f"Native voice playback for '{lang_norm}' is unavailable right now. Please read the text explanation.",
     )
+
+
+async def synthesize_speech(text: str, language_code: str = "en") -> tuple[bytes, str]:
+    """Synthesize speech audio with bounded LRU cache: Addis AI Voices 2, edge-tts, or MMS-TTS."""
+    audio_bytes, media_type, _provider = await synthesize_speech_with_meta(text, language_code)
+    return audio_bytes, media_type
 
 
 def get_speech_capabilities(language_code: str) -> Dict[str, Any]:

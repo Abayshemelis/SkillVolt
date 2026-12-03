@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import logging
+import time
 from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Response, UploadFile, status
 from fastapi.responses import StreamingResponse
@@ -20,11 +22,13 @@ from app.services.speech_service import (
     get_speech_capabilities,
     server_asr_supports,
     synthesize_speech,
+    synthesize_speech_with_meta,
     transcribe_uploaded_audio,
     validate_audio_upload,
 )
 from app.services.vision_service import analyze_tech_image
 
+logger = logging.getLogger("skillvolt.assistant")
 router = APIRouter(prefix="/assistant", tags=["AI Assistant"])
 
 
@@ -180,6 +184,7 @@ async def submit_chat_question_stream(
     user_id = current_user.id
 
     async def event_stream():
+        t_start = time.perf_counter()
         try:
             async for item in teaching_engine.teach_stream(req):
                 if item.get("type") == "delta":
@@ -192,7 +197,14 @@ async def submit_chat_question_stream(
                         x_session_id,
                         item["response"],
                     )
-                    yield f"data: {json.dumps({'type': 'done', 'response': validated}, ensure_ascii=False)}\n\n"
+                    elapsed_ms = round((time.perf_counter() - t_start) * 1000.0, 1)
+                    logger.info(
+                        "chat_stream lang=%s provider=%s elapsed_ms=%.1f",
+                        payload.explanation_language,
+                        validated.get("provider_mode"),
+                        elapsed_ms,
+                    )
+                    yield f"data: {json.dumps({'type': 'done', 'response': validated, 'elapsed_ms': elapsed_ms}, ensure_ascii=False)}\n\n"
         except Exception as exc:
             yield f"data: {json.dumps({'type': 'error', 'detail': str(exc) or 'Failed to stream response.'})}\n\n"
 
@@ -538,7 +550,19 @@ async def text_to_speech(
     x_session_id: Optional[str] = Header(default=None, alias="X-Session-Id"),
     current_user: User = Depends(get_current_user),
 ):
-    audio_bytes, media_type = await synthesize_speech(payload.text, payload.language)
+    t_start = time.perf_counter()
+    audio_bytes, media_type, provider_used = await synthesize_speech_with_meta(
+        payload.text, payload.language
+    )
+    elapsed_ms = round((time.perf_counter() - t_start) * 1000.0, 1)
+    logger.info(
+        "tts lang=%s provider=%s chars=%d bytes=%d elapsed_ms=%.1f",
+        payload.language,
+        provider_used,
+        len(payload.text),
+        len(audio_bytes),
+        elapsed_ms,
+    )
     if payload.log_usage:
         background_tasks.add_task(
             _record_tts_event_bg,
@@ -546,5 +570,12 @@ async def text_to_speech(
             x_session_id,
             payload.language,
         )
-    return Response(content=audio_bytes, media_type=media_type)
+    return Response(
+        content=audio_bytes,
+        media_type=media_type,
+        headers={
+            "X-TTS-Provider": provider_used,
+            "Server-Timing": f'tts;dur={elapsed_ms};desc="{provider_used}"',
+        },
+    )
 
